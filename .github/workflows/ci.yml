@@ -1,14 +1,27 @@
 name: ci
 
-# Continuous integration: build + unit tests on every push and PR.
-# The release workflow (release.yml) builds the self-update artifacts on the
-# same runner set; this catches platform-specific compile/test breakage
-# (see the v0.6.0 Windows-only failure) before a release is cut.
+# Build + unit tests on all three OSes, so platform-specific breakage (see the
+# v0.6.0 Windows-only failure) is caught before a release is cut. Tags are not
+# built here: release.yml builds every target for them anyway.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    paths: ["rust/**", ".github/workflows/ci.yml"]
   pull_request:
+    paths: ["rust/**", ".github/workflows/ci.yml"]
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the run it supersedes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0 # incremental artifacts only bloat the cache in CI
 
 jobs:
   test:
@@ -18,15 +31,19 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - name: Build
-        run: cargo build --locked --all-targets
-        working-directory: rust
-      - name: Test
-        run: cargo test --locked
-        working-directory: rust
+          # Only main writes the cache; PRs restore it without evicting it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # One compile: `cargo test --all-targets` builds everything `cargo build
+      # --all-targets` did, then runs the tests.
+      - name: Build and test
+        run: cargo test --locked --all-targets
