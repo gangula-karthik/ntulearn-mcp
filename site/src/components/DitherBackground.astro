@@ -1,13 +1,33 @@
 ---
-// Animated dithered-waves panel — a dependency-free WebGL port of the React
-// Three Fiber <Dither /> component (same fbm wave field, 8x8 Bayer dither),
-// in one shader pass and a few KB of inline JS.
+// Animated dithered waves — a dependency-free WebGL port of the React Three
+// Fiber <Dither /> component (same fbm wave field, 8x8 Bayer dither), in one
+// shader pass and a few KB of inline JS.
 //
-// Instead of rendering at full resolution and pixelating in a post-process,
-// the canvas is sized to one texel per dither cell and upscaled by CSS with
-// `image-rendering: pixelated` — identical look, ~pixelSize² fewer fragments.
-// The canvas fills whatever box its parent gives it.
+// The waves only show near the edges of the page. A mask fades them out
+// *before* the dither step, so the fade is dithered too: the pattern breaks up
+// into ever-sparser dots instead of blurring away. The darkest level is
+// transparent, so the page shows through wherever there are no dots.
+//
+// The canvas's CSS custom properties tune it per breakpoint:
+//   --dither-mode   sides — the canvas covers the viewport; the waves fill the
+//                           margins left and right of `clearSelector`.
+//                   top   — the canvas is a band; the waves hang from its top.
+//   --dither-scale  CSS px one unit of the wave field spans (overrides waveScale).
+//   --dither-start  top mode: fraction of the band, from the bottom, left empty.
+//
+// The drawing buffer holds one texel per dither cell and CSS upscales it with
+// `image-rendering: pixelated`: the same look for ~pixelSize² fewer fragments.
 interface Props {
+  class?: string;
+  /** Sides mode keeps the waves out of this element's width. */
+  clearSelector?: string;
+  /** Sides mode: CSS px over which the waves grow from nothing to full. */
+  maxRamp?: number;
+  /** CSS px that one unit of the wave field spans. */
+  waveScale?: number;
+  /** How far the waves move per pixel scrolled (0 pins them to the screen). */
+  parallax?: number;
+  fps?: number;
   waveSpeed?: number;
   waveFrequency?: number;
   waveAmplitude?: number;
@@ -16,55 +36,78 @@ interface Props {
   /** How much the cursor brightens the waves (the original darkened them). */
   mouseStrength?: number;
   enableMouseInteraction?: boolean;
-  /** Pull towards the darkest palette level; lower = brighter overall. */
+  /** Pull towards the transparent level; higher = sparser dots. */
   bias?: number;
   /** Wave brightness before quantisation (the original's waveColor luminance). */
   intensity?: number;
-  /** Colour ramp the dither quantises into, darkest first. */
+  /** Colours the dither quantises into, darkest first; below them is transparent. */
   palette?: [number, number, number][];
 }
 
 const {
+  class: className,
+  clearSelector = "",
+  maxRamp = 380,
+  waveScale = 900,
+  parallax = 0.25,
+  fps = 30,
   waveSpeed = 0.05,
   waveFrequency = 3,
   waveAmplitude = 0.3,
   pixelSize = 4,
-  mouseRadius = 0.35,
-  mouseStrength = 0.4,
+  mouseRadius = 0.3,
+  mouseStrength = 0.45,
   enableMouseInteraction = true,
   bias = 0.08,
   intensity = 1.05,
-  // One hue only: charcoal → rust → terracotta → peach.
+  // One hue only: rust → terracotta → peach.
   palette = [
-    [48, 48, 46], // popover (charcoal)
     [176, 87, 48], // chart-1 (rust)
     [217, 119, 87], // primary (terracotta)
     [240, 165, 133], // peach highlight
   ],
 } = Astro.props;
 
-const config = { waveSpeed, waveFrequency, waveAmplitude, pixelSize, mouseRadius, mouseStrength, enableMouseInteraction, bias, intensity, palette };
+const config = {
+  clearSelector,
+  maxRamp,
+  waveScale,
+  parallax,
+  fps,
+  waveSpeed,
+  waveFrequency,
+  waveAmplitude,
+  pixelSize,
+  mouseRadius,
+  mouseStrength,
+  enableMouseInteraction,
+  bias,
+  intensity,
+  palette,
+};
 ---
-<canvas id="dither-bg" aria-hidden="true"></canvas>
+<canvas id="dither-bg" class:list={["dither", className]} aria-hidden="true"></canvas>
 
 <script is:inline define:vars={{ config }}>
   (() => {
     const canvas = document.getElementById("dither-bg");
     const gl = canvas.getContext("webgl", {
-      alpha: false,
+      alpha: true,
+      premultipliedAlpha: true,
       antialias: false,
       depth: false,
       stencil: false,
-      preserveDrawingBuffer: true, // as in the original; keeps the last frame when paused
+      preserveDrawingBuffer: true, // keeps the last frame while paused
       powerPreference: "low-power",
     });
-    if (!gl) return; // the panel's CSS background is the fallback
+    if (!gl) return; // no waves: the page background simply shows
 
     const f = (n) => Number(n).toFixed(5);
     const rgb = ([r, g, b]) => `vec3(${f(r / 255)},${f(g / 255)},${f(b / 255)})`;
-    const levels = config.palette.length;
+    const colors = config.palette.length;
+    const levels = colors + 1; // level 0 is transparent
     let ramp = `vec3 c = ${rgb(config.palette[0])};`;
-    for (let i = 1; i < levels; i++) ramp += `c = mix(c, ${rgb(config.palette[i])}, step(${f(i - 0.5)}, idx));`;
+    for (let i = 1; i < colors; i++) ramp += `c = mix(c, ${rgb(config.palette[i])}, step(${f(i + 0.5)}, idx));`;
 
     const vert = "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
     const frag = `
@@ -73,11 +116,14 @@ uniform vec2 resolution;
 uniform float time;
 uniform vec2 mousePos;
 uniform float mouseOn;
+uniform vec3 fade;   // x: mask starts, y: mask is full, z: 0 = sides, 1 = top
+uniform float scale; // texels per unit of the wave field
+uniform float scroll;
 
 vec4 mod289(vec4 x){return x-floor(x*(1./289.))*289.;}
 vec4 permute(vec4 x){return mod289(((x*34.)+1.)*x);}
 vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-.85373472095314*r;}
-vec2 fade(vec2 t){return t*t*t*(t*(t*6.-15.)+10.);}
+vec2 fade2(vec2 t){return t*t*t*(t*(t*6.-15.)+10.);}
 float cnoise(vec2 P){
   vec4 Pi=floor(P.xyxy)+vec4(0.,0.,1.,1.);
   vec4 Pf=fract(P.xyxy)-vec4(0.,0.,1.,1.);
@@ -93,7 +139,7 @@ float cnoise(vec2 P){
   g00*=norm.x;g01*=norm.y;g10*=norm.z;g11*=norm.w;
   float n00=dot(g00,vec2(fx.x,fy.x)),n10=dot(g10,vec2(fx.y,fy.y));
   float n01=dot(g01,vec2(fx.z,fy.z)),n11=dot(g11,vec2(fx.w,fy.w));
-  vec2 fade_xy=fade(Pf.xy);
+  vec2 fade_xy=fade2(Pf.xy);
   vec2 n_x=mix(vec2(n00,n01),vec2(n10,n11),fade_xy.x);
   return 2.3*mix(n_x.x,n_x.y,fade_xy.y);
 }
@@ -110,17 +156,23 @@ float bayer4(vec2 a){return bayer2(.5*a)*.25+bayer2(a);}
 float bayer8(vec2 a){return bayer4(.5*a)*.25+bayer2(a);}
 
 void main(){
-  vec2 uv=gl_FragCoord.xy/resolution-.5;
-  uv.x*=resolution.x/resolution.y;
-  float f=pattern(uv);
+  // How much of the wave field shows here. Zero over the content: skip the noise.
+  float s=fade.z<.5?abs(gl_FragCoord.x-resolution.x*.5):gl_FragCoord.y;
+  float mask=smoothstep(fade.x,fade.y,s);
+  if(mask<=0.){gl_FragColor=vec4(0.);return;}
+
+  vec2 uv=(gl_FragCoord.xy-resolution*.5)/scale;
+  float f=pattern(uv-vec2(0.,scroll));
   if(mouseOn>.5){
-    vec2 m=(mousePos/resolution-.5)*vec2(1.,-1.);
-    m.x*=resolution.x/resolution.y;
+    vec2 m=(mousePos-resolution*.5)/scale;
     f+=${f(config.mouseStrength)}*(1.-smoothstep(0.,${f(config.mouseRadius)},length(uv-m)));
   }
+  f*=mask;
+
   float stepSize=1./${f(levels - 1)};
   float v=clamp(f*${f(config.intensity)}+(bayer8(gl_FragCoord.xy)-.25)*stepSize-${f(config.bias)},0.,1.);
   float idx=floor(v*${f(levels - 1)}+.5);
+  if(idx<.5){gl_FragColor=vec4(0.);return;}
   ${ramp}
   gl_FragColor=vec4(c,1.);
 }`;
@@ -146,70 +198,105 @@ void main(){
 
     const u = (n) => gl.getUniformLocation(prog, n);
     const uRes = u("resolution"), uTime = u("time"), uMouse = u("mousePos"), uMouseOn = u("mouseOn");
+    const uFade = u("fade"), uScale = u("scale"), uScroll = u("scroll");
 
+    const px = config.pixelSize;
+    let waveScale = config.waveScale;
     const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Looked up on every resize: the column may come later in the document.
+    const clearEl = () => (config.clearSelector ? document.querySelector(config.clearSelector) : null);
     const start = performance.now();
     const mouse = [-1e4, -1e4];
-    let mouseOn = 0, w = 0, h = 0, raf = 0;
+    let mouseOn = 0, w = 0, h = 0, raf = 0, last = -Infinity, dirty = true, onScreen = true;
 
     const draw = (now) => {
       gl.uniform1f(uTime, reduceMotion ? 0 : (now - start) / 1000);
+      gl.uniform1f(uScroll, reduceMotion ? 0 : (scrollY * config.parallax) / waveScale);
       gl.uniform2f(uMouse, mouse[0], mouse[1]);
       gl.uniform1f(uMouseOn, mouseOn);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      last = now;
+      dirty = false;
     };
 
-    // Size the drawing buffer to the canvas's CSS box, one texel per dither cell.
+    // Size the drawing buffer to the canvas's CSS box and work out the mask.
     const resize = () => {
-      w = Math.max(1, Math.ceil(canvas.clientWidth / config.pixelSize));
-      h = Math.max(1, Math.ceil(canvas.clientHeight / config.pixelSize));
-      if (canvas.width === w && canvas.height === h) return;
-      canvas.width = w;
-      canvas.height = h;
-      gl.viewport(0, 0, w, h);
+      w = Math.max(1, Math.ceil(canvas.clientWidth / px));
+      h = Math.max(1, Math.ceil(canvas.clientHeight / px));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        gl.viewport(0, 0, w, h);
+      }
       gl.uniform2f(uRes, w, h);
-      if (reduceMotion) draw(start);
+      const css = getComputedStyle(canvas);
+      const num = (name, fallback) => {
+        const v = parseFloat(css.getPropertyValue(name));
+        return Number.isFinite(v) ? v : fallback;
+      };
+      waveScale = num("--dither-scale", config.waveScale);
+      gl.uniform1f(uScale, waveScale / px);
+      if (css.getPropertyValue("--dither-mode").trim() === "top") {
+        gl.uniform3f(uFade, h * num("--dither-start", 0), h, 1);
+      } else {
+        const el = clearEl();
+        const clear = el ? el.getBoundingClientRect().width / 2 / px : 0;
+        const edge = w / 2;
+        gl.uniform3f(uFade, clear, Math.max(clear + 1, Math.min(edge, clear + config.maxRamp / px)), 0);
+      }
+      dirty = true;
+      if (reduceMotion) draw(performance.now());
     };
 
-    if (config.enableMouseInteraction) {
+    if (config.enableMouseInteraction && matchMedia("(hover: hover) and (pointer: fine)").matches) {
       addEventListener("pointermove", (e) => {
         const r = canvas.getBoundingClientRect();
         const x = e.clientX - r.left, y = e.clientY - r.top;
         mouseOn = x >= 0 && y >= 0 && x <= r.width && y <= r.height ? 1 : 0;
-        mouse[0] = (x / r.width) * w;
-        mouse[1] = (y / r.height) * h;
+        mouse[0] = x / px;
+        mouse[1] = (r.height - y) / px; // GL's y runs bottom-up
       }, { passive: true });
       document.documentElement.addEventListener("pointerleave", () => (mouseOn = 0));
     }
 
     resize();
-    new ResizeObserver(resize).observe(canvas);
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    if (clearEl()) ro.observe(clearEl());
     draw(start);
     canvas.classList.add("is-ready");
     if (reduceMotion) return;
 
+    // ~30 fps is plenty for slow waves; scrolling redraws at once for the parallax.
+    const frameMs = 1000 / config.fps;
+    addEventListener("scroll", () => (dirty = true), { passive: true });
     const loop = (now) => {
-      draw(now);
       raf = requestAnimationFrame(loop);
+      if (dirty || now - last >= frameMs - 1) draw(now);
     };
-    raf = requestAnimationFrame(loop);
-    document.addEventListener("visibilitychange", () => {
+    const run = () => {
       cancelAnimationFrame(raf);
-      if (!document.hidden) raf = requestAnimationFrame(loop);
-    });
+      if (onScreen && !document.hidden) raf = requestAnimationFrame(loop);
+    };
+    // A band that has scrolled out of view costs nothing.
+    new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting;
+      run();
+    }).observe(canvas);
+    document.addEventListener("visibilitychange", run);
+    run();
   })();
 </script>
 
 <style>
-  #dither-bg {
+  .dither {
     display: block;
-    width: 100%;
-    height: 100%;
     image-rendering: pixelated;
+    pointer-events: none;
     opacity: 0;
-    transition: opacity 0.6s ease;
+    transition: opacity 0.8s ease;
   }
-  #dither-bg.is-ready {
+  .dither.is-ready {
     opacity: 1;
   }
 </style>

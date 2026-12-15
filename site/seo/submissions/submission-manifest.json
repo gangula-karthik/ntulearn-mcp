@@ -1,0 +1,328 @@
+{
+  "$comment": "Off-page submission manifest for ntulearn-mcp. Checked 2026-12-15 with curl (status noted per entry). Log actual submissions in submissions-log.json.",
+  "product": {
+    "name": "ntulearn-mcp",
+    "slug": "ntulearn-mcp",
+    "domain": "ntulearn.krtk.app",
+    "url": "https://ntulearn.krtk.app",
+    "github_repo": "https://github.com/gangula-karthik/ntulearn-mcp",
+    "contact_email": "karthik@krtk.app",
+    "license": "PolyForm-Noncommercial-1.0.0 (free for personal, educational and noncommercial use)",
+    "pricing_model": "Free (noncommercial)",
+    "primary_category": "Developer Tools / MCP server / Education",
+    "tags": [
+      "mcp",
+      "model-context-protocol",
+      "ntu",
+      "ntulearn",
+      "blackboard",
+      "education",
+      "cli",
+      "rust",
+      "student-tools",
+      "ai-agent"
+    ],
+    "maintainer_github": "gangula-karthik"
+  },
+  "copy": {
+    "tagline_40c": "Your NTU courses, inside your agent.",
+    "mcp_description_100c": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+    "description_160c": "Free MCP server and CLI for NTU Singapore students: Claude, Cursor or any agent reads your NTULearn courses, deadlines, grades and files.",
+    "awesome_list_bullet": "- [gangula-karthik/ntulearn-mcp](https://github.com/gangula-karthik/ntulearn-mcp) - MCP server and CLI for NTULearn (NTU Singapore's Blackboard Learn): announcements, due dates, grades, course files, Kaltura lecture transcripts and peer evaluations, in a single Rust binary.",
+    "key_features": [
+      "34 MCP tools covering courses, content trees, calendar and due dates, gradebook, messages, rosters, files, Kaltura lecture transcripts, FeedbackFruits and Peerceptiv peer evaluations",
+      "Single self-contained Rust binary for macOS, Linux and Windows; no Python, no pip, no Node",
+      "Same binary doubles as a token-efficient CLI: ~64x fewer tokens than MCP tool schemas over a 10-turn conversation",
+      "Session login via ntulearn-mcp setup (browser, self-renewing); exports to .ics and .csv",
+      "Works with Claude, Claude Code, ChatGPT, Cursor, GitHub Copilot, VS Code, Zed and any MCP host"
+    ]
+  },
+  "directories": [
+    {
+      "name": "awesome-mcp-servers (punkpeye)",
+      "url": "https://github.com/punkpeye/awesome-mcp-servers",
+      "submission_url": "https://github.com/punkpeye/awesome-mcp-servers/pulls",
+      "type": "awesome list",
+      "priority": "P1",
+      "status": "todo",
+      "requirements": "GitHub PR adding one line to README.md, Education section, alphabetical slot between FabianIMV/voice-coach-mcp and giacomomaria81/scorm-mcp-server. CI expects a glama.json in the target repo (add {maintainers: [gangula-karthik]} first). Draft PR body is in awesome-mcp-servers-pr.md.",
+      "pitch": "Rust MCP server giving agents NTULearn access: deadlines, grades, files, Kaltura transcripts, peer evaluations, in one binary.",
+      "verification": "verified: entry format + section order read from raw README 2026-12-15"
+    },
+    {
+      "name": "Official MCP Registry",
+      "url": "https://modelcontextprotocol.io/registry",
+      "submission_url": "https://modelcontextprotocol.io/registry/quickstart",
+      "type": "MCP registry",
+      "priority": "P1",
+      "status": "todo",
+      "requirements": "server.json at repo root with description strictly <=100 chars, published via mcp-publisher CLI (brew install mcp-publisher; mcp-publisher login github; mcp-publisher publish). Downstream registries (GitHub MCP Registry, Glama, mcp.directory, PulseMCP) sync from it.",
+      "pitch": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "verification": "verified: quickstart 200 2026-12-15"
+    },
+    {
+      "name": "Glama MCP servers",
+      "url": "https://glama.ai/mcp/servers",
+      "submission_url": "https://glama.ai/mcp/servers/new",
+      "type": "MCP registry",
+      "priority": "P1",
+      "status": "todo",
+      "requirements": "glama.json in repo root: {\"$schema\": \"https://glama.ai/mcp/schemas/server.json\", \"maintainers\": [\"gangula-karthik\"]}; then claim/submit at glama.ai/mcp/servers/new. Also powers the awesome-mcp-servers score badge.",
+      "pitch": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "verification": "verified: /new 200 2026-12-15"
+    },
+    {
+      "name": "GitHub MCP Registry",
+      "url": "https://github.com/mcp",
+      "submission_url": "https://modelcontextprotocol.io/registry/quickstart",
+      "type": "MCP registry",
+      "priority": "P1",
+      "status": "todo",
+      "requirements": "No direct submission: mirrors the Official MCP Registry. Publish there first and this follows automatically.",
+      "pitch": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "verification": "verified: page 200 2026-12-15"
+    },
+    {
+      "name": "mcp.so",
+      "url": "https://mcp.so",
+      "submission_url": "https://github.com/chatmcp/mcp-directory",
+      "type": "MCP registry",
+      "priority": "P1",
+      "status": "todo",
+      "requirements": "GitHub PR to chatmcp/mcp-directory adding the server JSON entry (mcp.so/submit links there). Free.",
+      "pitch": "MCP server + CLI for NTULearn, NTU Singapore's Blackboard: 34 tools in one Rust binary.",
+      "verification": "verified: /submit 200 and links to chatmcp/mcp-directory 2026-12-15"
+    },
+    {
+      "name": "Cursor directory (cursor.directory)",
+      "url": "https://cursor.directory",
+      "submission_url": "https://cursor.directory",
+      "type": "MCP registry",
+      "priority": "P1",
+      "status": "todo",
+      "requirements": "Sign in with GitHub, use the 'Add MCP server' flow (opens a PR against the cursor-directory data). Also add .cursor-plugin/plugin.json + .mcp.json to the repo for cursor.com Marketplace indexing.",
+      "pitch": "Add NTULearn to Cursor: ask your agent what's due, search lectures, check grades.",
+      "verification": "partially verified: site rate-limited curl (429) 2026-12-15; flow is GitHub-based, exists"
+    },
+    {
+      "name": "PulseMCP",
+      "url": "https://pulsemcp.com",
+      "submission_url": "https://pulsemcp.com/submit",
+      "type": "MCP registry",
+      "priority": "P1",
+      "status": "todo",
+      "requirements": "Web form submission; Cloudflare-protected (do it in a real browser). Also syncs from the Official MCP Registry.",
+      "pitch": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "verification": "unverified: 403 bot wall on curl 2026-12-15; site live behind Cloudflare"
+    },
+    {
+      "name": "Claude plugins directory (claude.com/plugins)",
+      "url": "https://claude.com/plugins",
+      "submission_url": "https://docs.claude.com/en/docs/claude-code/plugins",
+      "type": "MCP registry",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Add .claude-plugin/plugin.json + .mcp.json (and a marketplace.json) to the repo, then submit to the Claude plugin directory per the docs. Claude Code users can also install via the GitHub repo today.",
+      "pitch": "Use NTULearn inside Claude: one plugin, 34 tools, no browser needed.",
+      "verification": "verified: directory + docs 200 2026-12-15"
+    },
+    {
+      "name": "mcpmarket.com",
+      "url": "https://mcpmarket.com",
+      "submission_url": "https://mcpmarket.com/submit",
+      "type": "MCP registry",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Web form; GitHub repo required. Also auto-indexes repos with a SKILL.md.",
+      "pitch": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "verification": "unverified: 429 rate-limited on curl 2026-12-15; site live"
+    },
+    {
+      "name": "mcpservers.org",
+      "url": "https://mcpservers.org",
+      "submission_url": "https://mcpservers.org/submit",
+      "type": "MCP registry",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Web form; name, GitHub repo, description, category (Education).",
+      "pitch": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "verification": "verified: /submit 200 2026-12-15"
+    },
+    {
+      "name": "mcp.directory",
+      "url": "https://mcp.directory",
+      "submission_url": "https://mcp.directory",
+      "type": "MCP registry",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Auto-indexes GitHub MCP repos (finds servers via GitHub search/topics); submitting to the Official MCP Registry and tagging the repo mcp / mcp-server speeds inclusion.",
+      "pitch": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "verification": "verified: site 200 2026-12-15; no direct submit path found (auto-index)"
+    },
+    {
+      "name": "LobeHub MCP store",
+      "url": "https://lobehub.com/mcp",
+      "submission_url": "https://lobehub.com/mcp",
+      "type": "MCP registry",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Submit via the LobeHub MCP store flow (GitHub sign-in) or PR to lobehub's mcp-server data; stdio servers supported.",
+      "pitch": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "verification": "verified: store 200 2026-12-15; exact submit path not confirmed"
+    },
+    {
+      "name": "OpenTools",
+      "url": "https://opentools.ai",
+      "submission_url": "https://opentools.ai/friends/launch-mcp",
+      "type": "MCP registry",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Web form at /friends/launch-mcp (footer: 'Submit a MCP'). Free tier; account likely required.",
+      "pitch": "MCP server for NTU students: NTULearn deadlines, grades, lecture transcripts in any agent.",
+      "verification": "verified: launch-mcp 200 2026-12-15"
+    },
+    {
+      "name": "aitools.fyi",
+      "url": "https://aitools.fyi",
+      "submission_url": "https://aitools.fyi/submit",
+      "type": "directory",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Simple web form (name, URL, email, description). Free.",
+      "pitch": "Free MCP server and CLI for NTU Singapore students: Claude, Cursor or any agent reads your NTULearn courses, deadlines, grades and files.",
+      "verification": "verified: /submit 200 2026-12-15"
+    },
+    {
+      "name": "Smithery",
+      "url": "https://smithery.ai",
+      "submission_url": "https://smithery.ai",
+      "type": "MCP registry",
+      "priority": "P3",
+      "status": "todo",
+      "requirements": "CAUTION: Smithery is now 'part of Arcade' (homepage title, 2026-12-15); old docs URLs (smithery.ai/docs/new-server) 404 and registry pages 404. Confirm the current publish path on docs.arcade.dev before investing.",
+      "pitch": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "verification": "unverified: smithery.ai 200 but '/docs' and '/registry' 404; acquisition in progress 2026-12-15"
+    },
+    {
+      "name": "ChatGPT apps directory",
+      "url": "https://chatgpt.com/apps",
+      "submission_url": "https://chatgpt.com/apps",
+      "type": "MCP registry",
+      "priority": "P4",
+      "status": "todo",
+      "requirements": "Not eligible today: requires a remote MCP endpoint with OAuth (.well-known/openai-apps-challenge). ntulearn-mcp is stdio/local by design. Revisit only if a hosted endpoint ever ships.",
+      "pitch": "n/a (remote-only directory)",
+      "verification": "known ineligibility, not curl-checked 2026-12-15"
+    },
+    {
+      "name": "AlternativeTo",
+      "url": "https://alternativeto.net",
+      "submission_url": "https://alternativeto.net/manage-item/",
+      "type": "directory",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Free account; submit as alternative to LMS/Blackboard apps. Top LLM citation source for 'X alternatives' queries.",
+      "pitch": "Alternative to browsing NTULearn: ask your AI agent instead.",
+      "verification": "from directory-submissions skill (current as of 2026-12-15), not curl-checked"
+    },
+    {
+      "name": "SaaSHub",
+      "url": "https://www.saashub.com",
+      "submission_url": "https://www.saashub.com/submit",
+      "type": "directory",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Free listing, 2-4 week review (or paid fast-track; free only).",
+      "pitch": "Free MCP server and CLI for NTU Singapore students: Claude, Cursor or any agent reads your NTULearn courses, deadlines, grades and files.",
+      "verification": "from directory-submissions skill (current as of 2026-12-15), not curl-checked"
+    },
+    {
+      "name": "LibHunt",
+      "url": "https://www.libhunt.com",
+      "submission_url": "https://www.libhunt.com/repo/submit",
+      "type": "directory",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Free; open-source repo tracking page. Good fit for a Rust OSS tool.",
+      "pitch": "ntulearn-mcp: Rust MCP server + CLI for NTULearn (Blackboard Learn).",
+      "verification": "from directory-submissions skill (current as of 2026-12-15), not curl-checked"
+    },
+    {
+      "name": "StackShare",
+      "url": "https://stackshare.io",
+      "submission_url": "https://stackshare.io/submit",
+      "type": "directory",
+      "priority": "P3",
+      "status": "todo",
+      "requirements": "Free developer tool profile, 1-5 day review.",
+      "pitch": "MCP server that connects NTULearn to AI agents.",
+      "verification": "from directory-submissions skill (current as of 2026-12-15), not curl-checked"
+    },
+    {
+      "name": "Awesome Tools (awesome.tools)",
+      "url": "https://awesome.tools",
+      "submission_url": "https://awesome.tools/submit",
+      "type": "directory",
+      "priority": "P3",
+      "status": "todo",
+      "requirements": "Free path needs DR 20, 30 referring domains and 200 monthly visits, plus a visible backlink to awesome.tools; otherwise $49 Featured Launch (paid - needs explicit approval). Free path likely fails today (new domain).",
+      "pitch": "Free MCP server and CLI for NTU Singapore students: Claude, Cursor or any agent reads your NTULearn courses, deadlines, grades and files.",
+      "verification": "requirements from awesome-tools SKILL.md (current as of 2026-12-15)"
+    },
+    {
+      "name": "Hacker News (Show HN)",
+      "url": "https://news.ycombinator.com",
+      "submission_url": "https://news.ycombinator.com/submit",
+      "type": "launchpad",
+      "priority": "P2",
+      "status": "todo",
+      "requirements": "Free; 'Show HN: ntulearn-mcp - NTULearn inside your AI agent'. Lead with the 64x token story and Kaltura transcript search. No vote-asking anywhere.",
+      "pitch": "Show HN: I connected my university's LMS to AI agents (single Rust binary, 64x fewer tokens).",
+      "verification": "known-good URL, not curl-checked 2026-12-15"
+    },
+    {
+      "name": "Product Hunt",
+      "url": "https://www.producthunt.com",
+      "submission_url": "https://www.producthunt.com/posts/new",
+      "type": "launchpad",
+      "priority": "P3",
+      "status": "todo",
+      "requirements": "Free; needs logo 240x240, gallery images, maker account. Developer-tools category. Best after /tools/ pages exist so the landing converts.",
+      "pitch": "Your NTU courses, inside your agent.",
+      "verification": "known-good URL, not curl-checked 2026-12-15"
+    },
+    {
+      "name": "Uneed",
+      "url": "https://www.uneed.best",
+      "submission_url": "https://www.uneed.best/submit-a-tool",
+      "type": "launchpad",
+      "priority": "P3",
+      "status": "todo",
+      "requirements": "Free; queue-based. Agent flow documented at uneed.best/launch.txt.",
+      "pitch": "Free MCP server and CLI for NTU Singapore students: Claude, Cursor or any agent reads your NTULearn courses, deadlines, grades and files.",
+      "verification": "from directory-submissions skill (current as of 2026-12-15), not curl-checked"
+    },
+    {
+      "name": "DevHunt",
+      "url": "https://devhunt.org",
+      "submission_url": "https://devhunt.org/account/tools/new",
+      "type": "launchpad",
+      "priority": "P3",
+      "status": "todo",
+      "requirements": "Free; developer launches only - fits.",
+      "pitch": "MCP server + CLI for NTULearn (Blackboard Learn) in one Rust binary.",
+      "verification": "from directory-submissions skill (current as of 2026-12-15), not curl-checked"
+    },
+    {
+      "name": "Reddit r/mcp + r/ntu (community, not directories)",
+      "url": "https://www.reddit.com/r/mcp",
+      "submission_url": "https://www.reddit.com/r/mcp/submit",
+      "type": "community",
+      "priority": "P1",
+      "status": "todo",
+      "requirements": "Free; r/mcp self-post about the server, r/ntu (and NTU Telegram/Discord groups) about the student use cases. The actual users search 'NTULearn AI', not 'MCP server'.",
+      "pitch": "I built an MCP server so AI agents can read NTULearn: deadlines, grades, lecture transcripts.",
+      "verification": "known community, not curl-checked 2026-12-15"
+    }
+  ]
+}

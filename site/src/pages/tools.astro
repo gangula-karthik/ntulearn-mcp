@@ -1,0 +1,343 @@
+---
+import "../styles/global.css";
+
+const SITE = "https://ntulearn.krtk.app";
+const REPO = "https://github.com/gangula-karthik/ntulearn-mcp";
+const PAGE = `${SITE}/tools/`;
+const title = "All 34 ntulearn-mcp tools — NTULearn MCP reference";
+const description =
+  "Every ntulearn-mcp tool in one reference: courses, deadlines, grades, files, messages, Kaltura transcripts and peer reviews for NTULearn (NTU Blackboard).";
+const ogImage = `${SITE}/og-image.png`;
+
+const groups = [
+  {
+    id: "courses",
+    heading: "Courses & content",
+    blurb:
+      "Find your courses, walk their content trees, search them, and see who’s in the class or your project group.",
+    tools: [
+      { name: "ntulearn_list_courses", desc: "List your enrolled courses. Run this first when you need course IDs." },
+      { name: "ntulearn_get_course_contents", desc: "One level of a course’s content tree; `parent_id` drills into folders." },
+      { name: "ntulearn_get_content_tree", desc: "A course’s entire content tree as nested JSON, depth-bounded by `max_depth`." },
+      { name: "ntulearn_search_course_content", desc: "Recursive substring search within one course." },
+      { name: "ntulearn_search_all_courses", desc: "Search content across all courses, with breadcrumbs back to each match." },
+      { name: "ntulearn_list_course_users", desc: "Course roster: instructors, TAs and students." },
+      { name: "ntulearn_list_course_groups", desc: "The groups defined in a course." },
+      { name: "ntulearn_get_group_members", desc: "Members of one group." },
+    ],
+  },
+  {
+    id: "deadlines",
+    heading: "Deadlines & digests",
+    blurb:
+      "Announcements, due dates and one-call digests across every enrolled course.",
+    tools: [
+      { name: "ntulearn_get_announcements", desc: "Announcements across courses, newest first, with an optional `since` cutoff." },
+      { name: "ntulearn_get_upcoming", desc: "Calendar items and due dates across courses; `type='GradebookColumn'` filters to assignments." },
+      { name: "ntulearn_whats_new", desc: "One-call digest: announcements, upcoming and gradebook changes since a cutoff." },
+      { name: "ntulearn_summarize_course", desc: "Course briefing: instructors, upcoming dates, announcements, grades and top folders." },
+      { name: "ntulearn_export_calendar_ics", desc: "Calendar items as an iCalendar `.ics` string." },
+    ],
+  },
+  {
+    id: "grades",
+    heading: "Grades",
+    blurb: "Gradebook columns and scores, submission attempts per assignment, CSV export.",
+    tools: [
+      { name: "ntulearn_get_gradebook", desc: "Gradebook columns and your scores across courses." },
+      { name: "ntulearn_get_gradebook_attempts", desc: "Submission attempts for one assignment." },
+      { name: "ntulearn_export_gradebook_csv", desc: "Your gradebook as CSV." },
+    ],
+  },
+  {
+    id: "files",
+    heading: "Files",
+    blurb: "Download single files or a whole course into any folder hierarchy; read documents inline.",
+    tools: [
+      { name: "ntulearn_download_file", desc: "Download a content item’s files to disk; `destination_dir` builds the folder hierarchy." },
+      { name: "ntulearn_download_course", desc: "Bulk-download every file in a course." },
+      { name: "ntulearn_read_file_content", desc: "Read an attached file inline — PDF, Office or plain text." },
+    ],
+  },
+  {
+    id: "messages",
+    heading: "Messages",
+    blurb: "Course messages, inbox and sent, without opening a browser.",
+    tools: [
+      { name: "ntulearn_list_messages", desc: "Course messages: inbox and sent." },
+      { name: "ntulearn_read_message", desc: "One message with full body and recipients." },
+    ],
+  },
+  {
+    id: "kaltura",
+    heading: "Lecture video (Kaltura)",
+    blurb:
+      "Lecture videos embedded via Kaltura LTI: list them, pull caption tracks, download MP4s.",
+    tools: [
+      { name: "ntulearn_kaltura_list", desc: "Every Kaltura-embedded video in a course: titles and entry IDs." },
+      { name: "ntulearn_kaltura_transcripts", desc: "Caption tracks as `.vtt` and timestamp-stripped `.txt` with word counts — one video or a whole course." },
+      { name: "ntulearn_kaltura_download", desc: "Download a Kaltura video as MP4 from the open CDN (`smallest`, `best` or `original`)." },
+    ],
+  },
+  {
+    id: "fbf",
+    heading: "FeedbackFruits peer evaluations (fbf)",
+    blurb:
+      "Deadlines, your progress and reviews; submit ratings and comments — write tools are a dry run by default.",
+    tools: [
+      { name: "ntulearn_fbf_status", desc: "FeedbackFruits peer evaluation: deadlines, your progress, grade release." },
+      { name: "ntulearn_fbf_reviews", desc: "Your peer reviews — given, or received (received stay empty until the instructor releases them)." },
+      { name: "ntulearn_fbf_rate", desc: "Set one rubric rating for a teammate. Upsert; dry-run by default." },
+      { name: "ntulearn_fbf_comment", desc: "Write the “Overall comments” review for a teammate. Dry-run by default." },
+    ],
+  },
+  {
+    id: "pcv",
+    heading: "Peerceptiv peer evaluations (pcv)",
+    blurb:
+      "The same surface as FeedbackFruits, plus one-call autofill for a whole evaluation.",
+    tools: [
+      { name: "ntulearn_pcv_status", desc: "Peerceptiv evaluation: assignment status, progress per teammate, the rubric." },
+      { name: "ntulearn_pcv_evals", desc: "Peerceptiv reviews given and received (received 403 until the instructor releases them)." },
+      { name: "ntulearn_pcv_rate", desc: "Set one rubric rating — accepts a level description (“Always”) or a number (9)." },
+      { name: "ntulearn_pcv_comment", desc: "Write the comment prompts for a teammate." },
+      { name: "ntulearn_pcv_autofill", desc: "Fill a whole peer evaluation — full marks and good comments. Dry-run by default." },
+    ],
+  },
+  {
+    id: "session",
+    heading: "Session",
+    blurb: "Login, when your NTULearn session has expired.",
+    tools: [
+      { name: "ntulearn_login", desc: "Interactive browser login when your session expires — for agents without a terminal." },
+    ],
+  },
+];
+
+const total = groups.reduce((n, g) => n + g.tools.length, 0);
+
+const itemList = {
+  "@context": "https://schema.org",
+  "@type": "ItemList",
+  name: "All 34 ntulearn-mcp tools",
+  description: "Reference for every MCP tool in ntulearn-mcp, the NTULearn (NTU Blackboard Learn) MCP server and CLI.",
+  numberOfItems: total,
+  itemListElement: groups.flatMap((g) =>
+    g.tools.map((t) => ({
+      "@type": "ListItem",
+      item: {
+        "@type": "SoftwareApplication",
+        name: t.name,
+        description: t.desc.replace(/`/g, ""),
+        applicationCategory: "DeveloperApplication",
+        operatingSystem: "macOS, Linux, Windows",
+        url: `${PAGE}#${g.id}`,
+      },
+    })),
+  ).map((item, i) => ({ ...item, position: i + 1 })),
+};
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow" />
+    <meta name="theme-color" content="#262624" />
+    <link rel="canonical" href={PAGE} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ntulearn-mcp" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={PAGE} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ntulearn-mcp — the NTULearn MCP server" />
+    <meta property="og:locale" content="en_SG" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <script type="application/ld+json" set:html={JSON.stringify(itemList)} />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="site-header">
+        <a class="brand" href="/">
+          <img src="/favicon.svg" width="64" height="64" alt="ntulearn-mcp" />
+        </a>
+        <nav class="site-nav" aria-label="Site">
+          <a href="/">Home</a>
+          <a href="/#use-cases">Use cases</a>
+          <a href="/#faq">FAQ</a>
+          <a href={REPO} target="_blank" rel="noopener">GitHub</a>
+        </nav>
+      </header>
+
+      <main>
+        <section class="hero tools-hero" aria-labelledby="tools-title">
+          <h1 id="tools-title">All 34 ntulearn-mcp tools, <span class="accent">grouped by job</span></h1>
+          <p class="lede">
+            ntulearn-mcp connects NTULearn — NTU Singapore’s Blackboard Learn — to your AI agent.
+            One Rust binary, {total} MCP tools, any host: Claude, Claude Code, ChatGPT, Cursor,
+            GitHub Copilot, VS Code, Zed. Most tools run across every enrolled course at once,
+            so you rarely need a course ID.
+          </p>
+          <p class="fine">
+            New here? The <a href="/">homepage</a> has the two-command setup and a copy-paste
+            prompt that installs it for you.
+          </p>
+        </section>
+
+        {groups.map((g) => (
+          <section class="section tool-group" id={g.id} aria-labelledby={`${g.id}-title`}>
+            <h2 id={`${g.id}-title`}>{g.heading} <span class="count">({g.tools.length})</span></h2>
+            <p class="group-blurb">{g.blurb}</p>
+            <dl class="tools">
+              {g.tools.map((t) => (
+                <div>
+                  <dt><code>{t.name}</code></dt>
+                  <dd set:html={t.desc.replace(/`([^`]+)`/g, "<code>$1</code>")} />
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+
+        <section class="section" id="also-included" aria-labelledby="also-title">
+          <h2 id="also-title">Also in the binary</h2>
+          <ul class="extras">
+            <li>Two prompt templates — <code>ntulearn-weekly-brief</code> and <code>ntulearn-assignment-triage</code> — that chain the tools for you.</li>
+            <li>A resource URI, <code>ntulearn://courses/&#123;course_id&#125;</code>, returning a JSON course briefing.</li>
+            <li>Read-only tools default to token-optimized TOON output; every tool also takes <code>response_format='json'</code> or <code>'markdown'</code>.</li>
+            <li>Write tools (<code>fbf</code>/<code>pcv</code> rate, comment, autofill) default to <code>dry_run=true</code> — nothing is submitted until you say so.</li>
+            <li>The same binary doubles as a CLI: <code>ntulearn-mcp help</code> prints every command, and its compact output uses roughly 64× fewer tokens than MCP tool schemas over a 10-turn conversation.</li>
+          </ul>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <nav aria-label="Footer">
+          <a class="footer-brand" href="/">ntulearn-mcp</a>
+          <a href={REPO} target="_blank" rel="noopener">GitHub</a>
+          <a href={`${REPO}/releases/latest`} target="_blank" rel="noopener">Releases</a>
+          <a href={`${REPO}/blob/main/README.md`} target="_blank" rel="noopener">Documentation</a>
+          <a href={`${REPO}/issues`} target="_blank" rel="noopener">Issues</a>
+        </nav>
+        <p>
+          The MCP server &amp; CLI for NTULearn (NTU Singapore, Blackboard Learn). Unofficial — not
+          affiliated with NTU Singapore or Blackboard. Free for noncommercial use under the PolyForm
+          Noncommercial license.
+        </p>
+        <p>Created by <a href="https://krtk.app" target="_blank" rel="noopener">Karthik Gangula</a></p>
+      </footer>
+    </div>
+  </body>
+</html>
+
+<style>
+  .tools-hero .lede {
+    max-width: 640px;
+  }
+
+  .tools-hero .fine a {
+    color: var(--fg-2);
+    text-decoration: underline;
+    text-decoration-color: rgb(217 119 87 / 0.7);
+    text-underline-offset: 3px;
+  }
+
+  .tool-group {
+    margin-top: clamp(56px, 9vh, 84px);
+  }
+
+  .count {
+    font: 500 13px/1 var(--font-mono);
+    color: var(--fg-4);
+  }
+
+  .group-blurb {
+    margin: -8px 0 18px;
+    max-width: 64ch;
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: var(--fg-3);
+  }
+
+  .tools {
+    margin: 0;
+    max-width: 860px;
+    border-top: 1px solid var(--line-strong);
+  }
+
+  .tools div {
+    display: grid;
+    grid-template-columns: minmax(0, 30ch) minmax(0, 1fr);
+    gap: 2px 28px;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--line-strong);
+  }
+
+  .tools dt {
+    min-width: 0;
+  }
+
+  .tools dt code {
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+    color: var(--fg-1);
+  }
+
+  .tools dd {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--fg-3);
+  }
+
+  .extras {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-width: 760px;
+  }
+
+  .extras li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 14.5px;
+    line-height: 1.65;
+    color: var(--fg-3);
+  }
+
+  .extras li:last-child {
+    border-bottom: 0;
+  }
+
+  .site-footer :global(.footer-brand) {
+    color: var(--fg-1);
+  }
+
+  @media (max-width: 759px) {
+    .tools div {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .tools-hero .fine a:hover {
+      color: var(--accent-soft);
+    }
+  }
+</style>

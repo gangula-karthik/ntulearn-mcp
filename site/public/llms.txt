@@ -1,34 +1,90 @@
 # ntulearn-mcp
 
-> MCP server + agent-first CLI for NTULearn (NTU Singapore's Blackboard Learn). A single Rust
-> binary that gives Claude, Cursor, ChatGPT, GitHub Copilot, VS Code, Zed or any MCP host read
-> access to your NTU courses: announcements, calendar and due dates, grades, gradebook attempts,
-> course messages, users/groups, content trees and file downloads.
+> ntulearn-mcp is a free, source-available MCP server and agent-first CLI, shipped as a single
+> Rust binary, that connects NTULearn — NTU Singapore's Blackboard Learn instance — to AI agents
+> such as Claude, Claude Code, ChatGPT, Cursor, GitHub Copilot, VS Code, Zed, or any MCP host.
+> It gives agents read access to your NTU courses — announcements, due dates, calendar, grades,
+> course files, lecture video transcripts, messages, rosters, and peer evaluations — via 34 MCP
+> tools, and doubles as a token-efficient CLI. Log in once with `ntulearn-mcp setup` (a browser
+> window; the session renews itself in the background).
 
 Website: https://ntulearn.krtk.app
 Repository: https://github.com/gangula-karthik/ntulearn-mcp
 License: PolyForm-Noncommercial-1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0/)
 Language: Rust (single static binary, no Python/pip)
+Platforms: macOS, Linux, Windows
 
 ## Quick start
 
-1. Download the latest release from https://github.com/gangula-karthik/ntulearn-mcp/releases/latest
-   (ntulearn-mcp-<target-triple>.tar.gz, or .zip on Windows) and put the binary on PATH.
-2. Run `ntulearn-mcp setup` — opens NTULearn in a browser; log in once. The session renews itself.
-3. Run `ntulearn-mcp check` — expect "Live validity : OK (200)".
-4. Register the binary as an MCP server (command: absolute path, no args) or just let an agent
-   use the CLI (`ntulearn-mcp help`).
+1. `git clone https://github.com/gangula-karthik/ntulearn-mcp.git && cd ntulearn-mcp/rust && cargo build --release`
+   (or download a prebuilt binary from the releases page).
+2. `ntulearn-mcp setup` — opens NTULearn in a browser; log in once. The session renews itself.
+3. `ntulearn-mcp check` — expect "Live validity : OK (200)".
+4. Register the binary as an MCP server (command: absolute path, no args), or let an agent use
+   the CLI directly (`ntulearn-mcp help`). No terminal? Ask the agent to call `ntulearn_login`.
 
-## What it can do
+## MCP tools (34)
 
-- List enrolled courses and walk content trees (search one course or all courses).
-- Cross-course digests: announcements (newest first), upcoming calendar items and due dates,
-  gradebook columns with scores, assignment attempts.
-- Download files or whole courses to a folder hierarchy you describe; read small documents inline.
-- Export the calendar as .ics and the gradebook as .csv.
-- 21 MCP tools, 2 prompt templates, a `ntulearn://courses/{id}` resource.
-- The same binary is a token-efficient CLI (compact TSV / TOON output, ~64x fewer tokens than
-  MCP tool schemas over a 10-turn conversation).
+Most tools aggregate across all enrolled courses by default — you rarely pass course IDs.
+
+### Courses and content
+- `ntulearn_list_courses` — list enrolled courses (run this first for course IDs).
+- `ntulearn_get_course_contents` — one level of a course's content tree; `parent_id` drills into folders.
+- `ntulearn_get_content_tree` — a course's entire content tree as nested JSON.
+- `ntulearn_search_course_content` — recursive substring search within one course.
+- `ntulearn_search_all_courses` — search content across all courses with breadcrumbs.
+- `ntulearn_download_file` — download a content item's files; `destination_dir` builds hierarchies.
+- `ntulearn_download_course` — bulk-download every file in a course.
+- `ntulearn_read_file_content` — read an attached file inline: PDF, Office, plain text.
+
+### Deadlines and announcements
+- `ntulearn_get_upcoming` — calendar items and due dates across courses.
+- `ntulearn_get_announcements` — announcements across courses, newest first, optional `since`.
+- `ntulearn_whats_new` — one-call digest: announcements + upcoming + gradebook since a cutoff.
+
+### Grades
+- `ntulearn_get_gradebook` — gradebook columns and your scores across courses.
+- `ntulearn_get_gradebook_attempts` — submission attempts for one assignment.
+- `ntulearn_export_gradebook_csv` — export your gradebook as CSV.
+
+### Briefings, calendar, and login
+- `ntulearn_summarize_course` — course briefing: instructors, dates, announcements, grades, top folders.
+- `ntulearn_export_calendar_ics` — export calendar items as an iCalendar `.ics` string.
+- `ntulearn_login` — interactive browser login when the session expires.
+
+### Messages and people
+- `ntulearn_list_messages` — course messages (inbox/sent).
+- `ntulearn_read_message` — read one message with full body and recipients.
+- `ntulearn_list_course_users` — roster: instructors, TAs, students.
+- `ntulearn_list_course_groups` — groups defined in a course.
+- `ntulearn_get_group_members` — members of one group.
+
+### Lecture videos (Kaltura)
+- `ntulearn_kaltura_list` — enumerate Kaltura-embedded videos in a course.
+- `ntulearn_kaltura_transcripts` — download caption tracks as `.vtt` + `.txt`, one video or a whole course.
+- `ntulearn_kaltura_download` — download a Kaltura video as MP4 (`smallest`/`best`/`original`).
+
+### FeedbackFruits peer evaluation (fbf)
+- `ntulearn_fbf_status` — deadlines, your progress, grade release.
+- `ntulearn_fbf_reviews` — peer reviews given or received.
+- `ntulearn_fbf_rate` — set one rubric rating for a teammate (upsert, dry-run by default).
+- `ntulearn_fbf_comment` — write the "Overall comments" review for a teammate (dry-run by default).
+
+### Peerceptiv peer evaluation (pcv)
+- `ntulearn_pcv_status` — assignment status, progress per teammate, rubric.
+- `ntulearn_pcv_evals` — reviews given / received (received 403s until the instructor releases).
+- `ntulearn_pcv_rate` — set one rubric rating — accepts a level description ("Always") or number.
+- `ntulearn_pcv_comment` — write the comment prompts for a teammate.
+- `ntulearn_pcv_autofill` — fill a whole peer evaluation: full marks + good comments (dry-run default).
+
+Plus two prompt templates (`ntulearn-weekly-brief`, `ntulearn-assignment-triage`) that chain the
+tools for you, and a resource URI `ntulearn://courses/{course_id}` returning a JSON course briefing.
+
+## Why the CLI: about 64x fewer tokens
+
+MCP hosts inject every tool's JSON schema into context every turn — about 8.8k tokens for 34 tools.
+The CLI's compact tabular output needs a few hundred tokens, modelling out to roughly 64x fewer
+tokens over a 10-turn conversation. Point your agent at the binary and let it run `ntulearn-mcp help`.
 
 ## Key links
 

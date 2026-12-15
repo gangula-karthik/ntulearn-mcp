@@ -4,11 +4,11 @@ import "../styles/global.css";
 
 const SITE = "https://ntulearn.krtk.app";
 const REPO = "https://github.com/gangula-karthik/ntulearn-mcp";
-const title = "ntulearn-mcp — your NTU courses, inside your agent";
+const title = "NTULearn MCP Server: NTU Courses in Claude, Cursor, ChatGPT";
 const description =
-  "Free, source-available MCP server + agent-first CLI for NTULearn (NTU Singapore's Blackboard Learn). Announcements, deadlines, grades and files — right inside Claude, Cursor, ChatGPT or any agent.";
+  "Free MCP server and CLI connecting NTULearn to Claude, Cursor or ChatGPT: deadlines, grades, files, transcripts, one Rust binary. Download and ask what's due.";
 const keywords =
-  "NTULearn, NTU Singapore, Blackboard Learn, MCP server, Model Context Protocol, Claude, Claude Code, Cursor, ChatGPT, GitHub Copilot, VS Code, Zed, NTU assignments, NTU deadlines, NTU grades, NTU courses, LumiNUS, AI assistant, Rust";
+  "NTULearn MCP server, NTULearn, NTU Singapore, Blackboard Learn, MCP server, Model Context Protocol, Claude, Claude Code, Cursor, ChatGPT, GitHub Copilot, VS Code, Zed, NTU assignments, NTU deadlines, NTU grades, NTU courses, LumiNUS, AI agent, Rust";
 const ogImage = `${SITE}/og-image.png`;
 
 const onboardingPrompt = `Set up ntulearn-mcp for me (it connects NTULearn — NTU\'s Blackboard — to this agent).
@@ -21,10 +21,20 @@ const onboardingPrompt = `Set up ntulearn-mcp for me (it connects NTULearn — N
 
 When you\'re done, tell me what\'s due this week.`;
 
+const agents = [
+  { file: "claude", name: "Claude / Claude Code" },
+  { file: "chatgpt", name: "ChatGPT" },
+  { file: "cursor", name: "Cursor" },
+  { file: "github-copilot", name: "GitHub Copilot" },
+  { file: "vscode", name: "VS Code" },
+  { file: "zed", name: "Zed" },
+  { file: "mcp", name: "Any MCP host" },
+];
+
 const faqs = [
   {
     q: "What is ntulearn-mcp?",
-    a: "ntulearn-mcp is a free, source-available MCP server and CLI that connects NTULearn — NTU Singapore's Blackboard Learn instance — to AI agents like Claude, Cursor, ChatGPT and GitHub Copilot. It ships as a single Rust binary with 21 tools for reading announcements, due dates, grades, course files and more.",
+    a: "ntulearn-mcp is a free, source-available MCP server and CLI that connects NTULearn — NTU Singapore's Blackboard Learn instance — to AI agents like Claude, Cursor, ChatGPT and GitHub Copilot. It ships as a single Rust binary with 34 tools for reading announcements, due dates, grades, course files, lecture transcripts and more.",
   },
   {
     q: "Which AI agents does it work with?",
@@ -44,7 +54,7 @@ const faqs = [
   },
   {
     q: "Why does it also ship a CLI?",
-    a: "MCP hosts inject every tool's JSON schema into context every turn — about 6.6k tokens for 21 tools. The CLI's compact tabular output needs a few hundred tokens, modelling out to roughly 64x fewer tokens over a 10-turn conversation. Point your agent at the binary and let it run `ntulearn-mcp help`.",
+    a: "MCP hosts inject every tool's JSON schema into context every turn — about 8.8k tokens for 34 tools. The CLI's compact tabular output needs a few hundred tokens, modelling out to roughly 64x fewer tokens over a 10-turn conversation. Point your agent at the binary and let it run `ntulearn-mcp help`.",
   },
 ];
 
@@ -62,12 +72,52 @@ const softwareApp = {
   license: "https://polyformproject.org/licenses/noncommercial/1.0.0/",
   downloadUrl: `${REPO}/releases/latest`,
   codeRepository: REPO,
+  sameAs: [REPO],
+  screenshot: ogImage,
+  featureList: [
+    "34 MCP tools covering courses, announcements, due dates, grades, files, messages and lecture transcripts",
+    "Session login via ntulearn-mcp setup, with silent background renewal",
+    "Agent-first CLI that uses roughly 64x fewer tokens than MCP tool schemas",
+    "Calendar export to .ics and gradebook export to .csv",
+    "Single Rust binary for macOS, Linux and Windows",
+  ],
   author: {
     "@type": "Person",
     name: "Karthik Gangula",
     url: "https://krtk.app",
   },
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+
+const howTo = {
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  name: "How to connect NTULearn to your AI agent",
+  description:
+    "Set up ntulearn-mcp in three steps: download the binary, log in once with ntulearn-mcp setup, and verify the session with ntulearn-mcp check.",
+  step: [
+    {
+      "@type": "HowToStep",
+      position: 1,
+      name: "Download the binary",
+      text: "Download the latest release for your platform from GitHub Releases (macOS, Linux and Windows, with checksums), or build from source with cargo build --release.",
+      url: `${SITE}/#how-it-works`,
+    },
+    {
+      "@type": "HowToStep",
+      position: 2,
+      name: "Log in with ntulearn-mcp setup",
+      text: "Run ntulearn-mcp setup. A browser window opens NTULearn; after you log in once, the server captures your session and renews it silently in the background.",
+      url: `${SITE}/#how-it-works`,
+    },
+    {
+      "@type": "HowToStep",
+      position: 3,
+      name: "Verify with ntulearn-mcp check",
+      text: "Run ntulearn-mcp check and confirm it reports Live validity: OK. Then register the binary as an MCP server in Claude, Cursor, ChatGPT, GitHub Copilot, VS Code or Zed.",
+      url: `${SITE}/#how-it-works`,
+    },
+  ],
 };
 
 const faqSchema = {
@@ -110,7 +160,7 @@ const website = {
     <meta property="og:image" content={ogImage} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="ntulearn-mcp — your NTU courses, inside your agent" />
+    <meta property="og:image:alt" content="ntulearn-mcp connects NTULearn to AI agents like Claude, Cursor and ChatGPT" />
     <meta property="og:locale" content="en_SG" />
 
     <meta name="twitter:card" content="summary_large_image" />
@@ -124,191 +174,316 @@ const website = {
     <script type="application/ld+json" set:html={JSON.stringify(softwareApp)} />
     <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />
     <script type="application/ld+json" set:html={JSON.stringify(website)} />
+    <script type="application/ld+json" set:html={JSON.stringify(howTo)} />
   </head>
   <body>
-    <div class="page">
-      <section class="left">
-        <nav class="nav" aria-label="Site">
-          <a href={REPO} target="_blank" rel="noopener">GitHub</a>
-          <a href={`${REPO}/releases/latest`} target="_blank" rel="noopener">Releases</a>
-          <a href="#features">Features</a>
+    <div class="shell">
+      <header class="site-header">
+        <a class="brand" href="/">
+          <img src="/favicon.svg" width="64" height="64" alt="ntulearn-mcp" />
+        </a>
+        <nav class="site-nav" aria-label="Site">
+          <a href="#use-cases">Use cases</a>
+          <a href="/tools/">Tools</a>
           <a href="#faq">FAQ</a>
+          <a href={REPO} target="_blank" rel="noopener">GitHub</a>
         </nav>
+      </header>
 
-        <main class="hero">
-          <a class="brand" href="/">
-            <img src="/favicon.svg" width="28" height="28" alt="" />
-            ntulearn-mcp
-          </a>
-
-          <h1>Your NTU courses, <span class="grad">inside your agent.</span></h1>
-
-          <p class="hero-sub">
-            A free, source-available MCP server and CLI for <strong>NTULearn</strong> — NTU Singapore's
-            Blackboard Learn. Ask Claude, Cursor or ChatGPT about your announcements, deadlines,
-            grades and course files.
+      <main>
+        <section class="hero" aria-labelledby="hero-title">
+          <h1 id="hero-title">NTULearn, <span class="accent">inside your agent.</span></h1>
+          <p class="lede">
+            ntulearn-mcp is a free MCP server and CLI that connects <strong>NTULearn</strong>, NTU
+            Singapore's Blackboard Learn, to your AI agent. Ask Claude, Cursor or ChatGPT for your
+            <strong>announcements, deadlines, grades and course files</strong>.
           </p>
 
           <div class="actions">
-            <a class="btn-primary" href={REPO} target="_blank" rel="noopener">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9L12 3.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-              </svg>
-              Star on GitHub
-            </a>
-
-            <button class="cmd" type="button" id="copy-prompt" aria-label="Copy the agent onboarding prompt">
-              <span class="cmd-glyph" aria-hidden="true">›</span>
-              <span class="cmd-text" data-label>Set up ntulearn-mcp for me — paste into your agent</span>
-              <span class="cmd-icon" aria-hidden="true">
-                <svg class="i-copy" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                  <rect x="8" y="8" width="12" height="12" rx="3" stroke="currentColor" stroke-width="2" />
-                  <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" stroke="currentColor" stroke-width="2" />
-                </svg>
-                <svg class="i-check" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                  <path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
+            <button class="btn btn-primary" type="button" id="copy-prompt" aria-describedby="copy-hint">
+              <span class="btn-states">
+                <span class="state state-idle">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <rect x="8" y="8" width="12" height="12" rx="3" stroke="currentColor" stroke-width="2" />
+                    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" stroke="currentColor" stroke-width="2" />
+                  </svg>
+                  Copy agent setup prompt
+                </span>
+                <span class="state state-done">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                  Copied — now paste it
+                </span>
+                <span class="state state-failed">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2" />
+                    <path d="M12 7.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+                    <circle cx="12" cy="16.4" r="1.25" fill="currentColor" />
+                  </svg>
+                  Couldn't copy
+                </span>
               </span>
             </button>
+
+            <button class="btn btn-secondary" type="button" id="toggle-prompt" aria-expanded="false" aria-controls="prompt-panel">
+              <span data-label>View prompt</span>
+              <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+
+            <a class="btn btn-secondary" href={REPO} target="_blank" rel="noopener">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z" />
+              </svg>
+              GitHub
+            </a>
           </div>
+
+          <div class="prompt-panel" id="prompt-panel" hidden>
+            <pre id="prompt-text" tabindex="0" aria-label="Agent setup prompt">{onboardingPrompt}</pre>
+          </div>
+
+          <p class="fine" id="copy-hint">
+            Paste it into Claude Code, Cursor or any agent. It installs ntulearn-mcp, checks it, and waits
+            while you log in to NTULearn.
+          </p>
 
           <div class="works">
-            <span class="works-label">Works with any agent</span>
+            <span class="works-label">Works with</span>
             <ul class="logos">
-              <li>
-                <img src="/logos/tools/claude.svg" alt="" width="22" height="22" loading="lazy" decoding="async" title="Claude / Claude Code" />
-                <span class="sr-only">Claude / Claude Code</span>
-              </li>
-              <li>
-                <img src="/logos/tools/chatgpt.svg" alt="" width="22" height="22" loading="lazy" decoding="async" title="ChatGPT" />
-                <span class="sr-only">ChatGPT</span>
-              </li>
-              <li>
-                <img src="/logos/tools/cursor.svg" alt="" width="22" height="22" loading="lazy" decoding="async" title="Cursor" />
-                <span class="sr-only">Cursor</span>
-              </li>
-              <li>
-                <img src="/logos/tools/github-copilot.svg" alt="" width="22" height="22" loading="lazy" decoding="async" title="GitHub Copilot" />
-                <span class="sr-only">GitHub Copilot</span>
-              </li>
-              <li>
-                <img src="/logos/tools/vscode.svg" alt="" width="22" height="22" loading="lazy" decoding="async" title="VS Code" />
-                <span class="sr-only">VS Code</span>
-              </li>
-              <li>
-                <img src="/logos/tools/zed.svg" alt="" width="22" height="22" loading="lazy" decoding="async" title="Zed" />
-                <span class="sr-only">Zed</span>
-              </li>
-              <li>
-                <img src="/logos/tools/mcp.svg" alt="" width="22" height="22" loading="lazy" decoding="async" title="Any MCP host" />
-                <span class="sr-only">Any MCP host</span>
-              </li>
+              {agents.map((a) => (
+                <li>
+                  <img src={`/logos/tools/${a.file}.svg`} alt="" width="20" height="20" loading="lazy" decoding="async" title={a.name} />
+                  <span class="sr-only">{a.name}</span>
+                </li>
+              ))}
             </ul>
           </div>
-        </main>
-      </section>
+        </section>
 
-      <aside class="art" aria-hidden="true">
-        <DitherBackground />
-      </aside>
+        <section class="use-cases" id="use-cases" aria-labelledby="use-cases-title">
+          <h2 class="eyebrow" id="use-cases-title">What you can ask</h2>
 
-      <footer class="credit">
-        Created by <a href="https://krtk.app" target="_blank" rel="noopener">Karthik Gangula</a>
-      </footer>
-    </div>
+          <div class="bento">
+            <article class="cell cell--wide cell--lead">
+              <div class="cell-copy">
+                <h3>“What’s due next week?”</h3>
+                <p>Upcoming calendar items across all your courses, gradable assignments included. Export everything to an <code>.ics</code> file for your own calendar.</p>
+              </div>
+              <div class="mock" aria-hidden="true">
+                <ol class="agenda">
+                  <li><span class="day">Tue</span><span class="tag">SC2002</span><span class="item">Lab 4 · UML class diagrams</span><span class="time">23:59</span></li>
+                  <li><span class="day">Wed</span><span class="tag">CC0006</span><span class="item">Reflection essay</span><span class="time">12:00</span></li>
+                  <li><span class="day">Thu</span><span class="tag">MH1812</span><span class="item">Quiz 2</span><span class="time">10:30</span></li>
+                  <li><span class="day">Fri</span><span class="tag">SC2005</span><span class="item">Assignment 1 report</span><span class="time">23:59</span></li>
+                </ol>
+                <div class="mock-foot">
+                  <span class="chip">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5" width="17" height="15.5" rx="3" stroke="currentColor" stroke-width="2" /><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                    deadlines.ics
+                  </span>
+                  <span>4 events exported</span>
+                </div>
+              </div>
+            </article>
 
-    <div class="content">
-      <section class="section" id="features">
-        <h2>Everything NTULearn, on demand</h2>
-        <p class="section-lede">
-          ntulearn-mcp is an <strong>MCP server and agent-first CLI for NTULearn</strong>, NTU
-          Singapore's Blackboard Learn instance. One Rust binary, 21 tools, no Python and no
-          virtualenv — your agent simply asks, NTULearn answers.
-        </p>
+            <article class="cell">
+              <div class="cell-copy">
+                <h3>“What happened in my courses this week?”</h3>
+                <p>Fans out across every enrolled course and gathers announcements, newest first. One question, not ten tabs.</p>
+              </div>
+              <div class="mock" aria-hidden="true">
+                <ul class="feed">
+                  <li><span class="tag">SC2002</span><span class="item">Lab 4 moved to SWLAB 2</span><span class="time">2h</span></li>
+                  <li><span class="tag">CC0006</span><span class="item">Week 9 readings are up</span><span class="time">5h</span></li>
+                  <li><span class="tag">MH1812</span><span class="item">Quiz 2 covers ch. 4–6</span><span class="time">1d</span></li>
+                </ul>
+              </div>
+            </article>
 
-        <div class="grid">
-          <article class="card">
-            <h3>Announcements, newest first</h3>
-            <p>Fans out across every enrolled course and aggregates announcements — optionally since a date — so “what happened this week?” is one question, not ten tabs.</p>
-          </article>
-          <article class="card">
-            <h3>Deadlines &amp; calendar</h3>
-            <p>Upcoming calendar items across all courses, including gradable assignments. Export everything to an <code>.ics</code> file for your own calendar.</p>
-          </article>
-          <article class="card">
-            <h3>Grades &amp; attempts</h3>
-            <p>Gradebook columns with your scores across courses, submission attempts per assignment, and a one-command <code>.csv</code> export of the whole gradebook.</p>
-          </article>
-          <article class="card">
-            <h3>Course files, organised</h3>
-            <p>Walk a course's content tree, search across all courses, download single items or bulk-download a course into any folder hierarchy you describe.</p>
-          </article>
-          <article class="card">
-            <h3>One-call digests</h3>
-            <p><code>whats-new</code> returns everything since a cutoff — announcements, due dates, gradebook changes — and per-course briefings bundle staff, dates and top folders.</p>
-          </article>
-          <article class="card">
-            <h3>Token-efficient by design</h3>
-            <p>The CLI's compact TSV and TOON output uses roughly <strong>64× fewer tokens</strong> than MCP tool schemas over a 10-turn conversation. Same binary, same cache.</p>
-          </article>
-        </div>
-      </section>
+            <article class="cell">
+              <div class="cell-copy">
+                <h3>“Search every lecture for ‘carbon tax’”</h3>
+                <p>Kaltura lecture captions saved as <code>.vtt</code> and plain text with word counts, for one video or a whole course.</p>
+              </div>
+              <div class="mock" aria-hidden="true">
+                <div class="hits">
+                  <div class="hit">
+                    <div class="hit-meta"><span>Week 6 · Carbon pricing</span><span class="time">14:32</span></div>
+                    <p>…puts a <mark>carbon tax</mark> on every tonne emitted, so…</p>
+                  </div>
+                  <div class="hit">
+                    <div class="hit-meta"><span>Week 9 · Policy tools</span><span class="time">08:15</span></div>
+                    <p>…unlike a <mark>carbon tax</mark>, cap-and-trade fixes…</p>
+                  </div>
+                </div>
+              </div>
+            </article>
 
-      <section class="section" id="how-it-works">
-        <h2>Up and running in two commands</h2>
-        <ol class="steps">
-          <li>
-            <h3>1. Get the binary</h3>
-            <p>Grab the latest release for your platform from <a href={`${REPO}/releases/latest`} target="_blank" rel="noopener">GitHub Releases</a> — macOS, Linux and Windows builds with checksums — or build from source with <code>cargo build --release</code>.</p>
-          </li>
-          <li>
-            <h3>2. Log in once</h3>
-            <p>Run <code>ntulearn-mcp setup</code>. A browser window opens NTULearn; after you log in, the server captures your session and renews it silently in the background.</p>
-          </li>
-          <li>
-            <h3>3. Point your agent at it</h3>
-            <p>Register the binary as an MCP server in Claude, Cursor, ChatGPT, Copilot, VS Code or Zed — or just tell your agent to run <code>ntulearn-mcp help</code> and use the CLI.</p>
-          </li>
-        </ol>
-      </section>
+            <article class="cell">
+              <div class="cell-copy">
+                <h3>“Download this week’s lecture slides”</h3>
+                <p>Walk a course's content tree, search across all courses, and download single files or a whole course into any folder hierarchy you describe.</p>
+              </div>
+              <div class="mock" aria-hidden="true">
+                <div class="path">~/NTU/y3s1/sc2002/week 8/</div>
+                <ul class="files">
+                  <li><span class="item">L8 Design patterns.pdf</span><span class="time">2.4 MB</span></li>
+                  <li><span class="item">Tutorial 8.pdf</span><span class="time">310 KB</span></li>
+                  <li><span class="item">Lab 4 brief.docx</span><span class="time">88 KB</span></li>
+                </ul>
+                <div class="mock-foot">
+                  <span class="ok">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    3 files saved
+                  </span>
+                </div>
+              </div>
+            </article>
 
-      <section class="section" id="faq">
-        <h2>Frequently asked questions</h2>
-        <div class="faq">
-          {faqs.map((f) => (
-            <details class="faq-item">
-              <summary>{f.q}</summary>
-              <p set:html={f.a.replace(/`([^`]+)`/g, "<code>$1</code>")} />
-            </details>
-          ))}
-        </div>
-      </section>
+            <article class="cell">
+              <div class="cell-copy">
+                <h3>“What are my grades so far?”</h3>
+                <p>Gradebook scores across courses, submission attempts per assignment, and a one-command <code>.csv</code> export.</p>
+              </div>
+              <div class="mock" aria-hidden="true">
+                <ul class="grades">
+                  <li><span class="tag">SC2002</span><span class="item">Lab 3</span><span class="score">18<span>/20</span></span></li>
+                  <li><span class="tag">MH1812</span><span class="item">Quiz 1</span><span class="score">8<span>/10</span></span></li>
+                  <li><span class="tag">SC2005</span><span class="item">Lab 2</span><span class="score">27<span>/30</span></span></li>
+                </ul>
+                <div class="mock-foot">
+                  <span class="chip">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><rect x="3.5" y="4" width="17" height="16" rx="3" stroke="currentColor" stroke-width="2" /><path d="M3.5 10h17M3.5 15h17M10 10v10" stroke="currentColor" stroke-width="2" /></svg>
+                    grades.csv
+                  </span>
+                </div>
+              </div>
+            </article>
+
+            <article class="cell">
+              <div class="cell-copy">
+                <h3>“How’s my peer review going?”</h3>
+                <p>Peerceptiv and FeedbackFruits: deadlines, your progress per teammate and the rubric. Ratings stay a dry run until you say so.</p>
+              </div>
+              <div class="mock" aria-hidden="true">
+                <div class="mock-head"><span>Peerceptiv · Group project</span><span class="time">due Fri</span></div>
+                <ul class="peers">
+                  <li><span class="avatar">AL</span><span class="item">Aisha</span><span class="bar"><i style="--p: 100%"></i></span><span class="time">5/5</span></li>
+                  <li><span class="avatar">BT</span><span class="item">Ben</span><span class="bar"><i style="--p: 60%"></i></span><span class="time">3/5</span></li>
+                  <li><span class="avatar">CW</span><span class="item">Chloe</span><span class="bar"><i style="--p: 0%"></i></span><span class="time">0/5</span></li>
+                </ul>
+              </div>
+            </article>
+
+            <article class="cell cell--wide">
+              <div class="cell-copy">
+                <h3>“What changed since Monday?”</h3>
+                <p><code>whats-new</code> returns everything since a cutoff — announcements, due dates, gradebook changes — in one call. The CLI's compact output uses roughly 64× fewer tokens than MCP tool schemas.</p>
+              </div>
+              <div class="mock mock--split" aria-hidden="true">
+                <div class="term">
+                  <div class="prompt-line"><span class="sigil">$</span> ntulearn-mcp whats-new --days 7</div>
+                  <div class="tsv"><span>announcements</span><span>4</span><span>SC2002 Lab 4 moved</span></div>
+                  <div class="tsv"><span>due</span><span>5</span><span>SC2002 Lab 4 · Tue</span></div>
+                  <div class="tsv"><span>grades</span><span>2</span><span>MH1812 Quiz 1 · 8/10</span></div>
+                </div>
+                <div class="tokens">
+                  <p class="tokens-stat"><strong>≈64×</strong> fewer tokens</p>
+                  <div class="token-row"><span>MCP tool schemas</span><span class="bar bar--full"><i style="--p: 100%"></i></span></div>
+                  <div class="token-row"><span>CLI output</span><span class="bar"><i style="--p: 4%"></i></span></div>
+                  <p class="tokens-note">Over a 10-turn conversation. Same binary, same cache.</p>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="prose" aria-labelledby="about-title">
+          <h2 class="eyebrow" id="about-title">What is ntulearn-mcp?</h2>
+          <p>
+            <strong>ntulearn-mcp</strong> is an MCP server and agent-first CLI for NTULearn, NTU
+            Singapore's Blackboard Learn instance. One Rust binary, 34 tools, no Python and no
+            virtualenv — your agent simply asks, NTULearn answers.
+          </p>
+          <p>
+            It also reads your course messages, rosters and groups, and per-course briefings bundle
+            staff, dates and top folders. Most tools work across every enrolled course at once, so you
+            rarely need a course ID.
+          </p>
+          <p>
+            Your session stays on your machine. <code>ntulearn-mcp setup</code> opens NTULearn in a
+            dedicated browser window, you log in once, and the session renews silently in the
+            background. The cookie is only ever sent to ntulearn.ntu.edu.sg.
+          </p>
+        </section>
+
+        <section class="section" id="how-it-works" aria-labelledby="how-title">
+          <h2 id="how-title">How do I connect NTULearn to my agent?</h2>
+          <ol class="steps">
+            <li>
+              <span class="step-num" aria-hidden="true">01</span>
+              <h3>Download the binary</h3>
+              <p>Grab the latest release for your platform from <a href={`${REPO}/releases/latest`} target="_blank" rel="noopener">GitHub Releases</a> — macOS, Linux and Windows builds with checksums — or build from source with <code>cargo build --release</code>.</p>
+            </li>
+            <li>
+              <span class="step-num" aria-hidden="true">02</span>
+              <h3>Log in with <code>ntulearn-mcp setup</code></h3>
+              <p>A browser window opens NTULearn; after you log in, the server captures your session and renews it silently in the background.</p>
+            </li>
+            <li>
+              <span class="step-num" aria-hidden="true">03</span>
+              <h3>Verify with <code>ntulearn-mcp check</code></h3>
+              <p>Confirm it reports <code>Live validity: OK</code>, then register the binary as an MCP server in Claude, Cursor, ChatGPT, Copilot, VS Code or Zed. Or just tell your agent to run <code>ntulearn-mcp help</code> and use the CLI.</p>
+            </li>
+          </ol>
+        </section>
+
+        <section class="section" id="faq" aria-labelledby="faq-title">
+          <h2 id="faq-title">Frequently asked questions</h2>
+          <div class="faq">
+            {faqs.map((f) => (
+              <details class="faq-item">
+                <summary>{f.q}</summary>
+                <p set:html={f.a.replace(/`([^`]+)`/g, "<code>$1</code>")} />
+              </details>
+            ))}
+          </div>
+        </section>
+      </main>
 
       <footer class="site-footer">
-        <p>
-          <strong>ntulearn-mcp</strong> — the MCP server &amp; CLI for NTULearn (NTU Singapore,
-          Blackboard Learn). Free for noncommercial use under the PolyForm Noncommercial license.
-        </p>
         <nav aria-label="Footer">
+          <span class="footer-brand">ntulearn-mcp</span>
+          <a href="/tools/">All 34 tools</a>
           <a href={REPO} target="_blank" rel="noopener">GitHub</a>
           <a href={`${REPO}/releases/latest`} target="_blank" rel="noopener">Releases</a>
           <a href={`${REPO}/blob/main/README.md`} target="_blank" rel="noopener">Documentation</a>
           <a href={`${REPO}/issues`} target="_blank" rel="noopener">Issues</a>
-          <a href="https://krtk.app" target="_blank" rel="noopener">Karthik Gangula</a>
         </nav>
+        <p>
+          The MCP server &amp; CLI for NTULearn (NTU Singapore, Blackboard Learn). Unofficial — not
+          affiliated with NTU Singapore or Blackboard. Free for noncommercial use under the PolyForm
+          Noncommercial license.
+        </p>
+        <p>Created by <a href="https://krtk.app" target="_blank" rel="noopener">Karthik Gangula</a></p>
       </footer>
     </div>
 
     <p class="sr-only" id="copy-status" aria-live="polite"></p>
-    <template id="onboarding-prompt">{onboardingPrompt}</template>
+
+    <!-- After the column it keeps clear; CSS puts it behind the page. -->
+    <DitherBackground class="edge-dither" clearSelector=".shell" />
 
     <script is:inline>
       (() => {
         const btn = document.getElementById("copy-prompt");
-        const label = btn.querySelector("[data-label]");
+        const toggle = document.getElementById("toggle-prompt");
+        const panel = document.getElementById("prompt-panel");
         const status = document.getElementById("copy-status");
-        const text = document.getElementById("onboarding-prompt").content.textContent;
-        const idle = label.textContent;
+        const text = document.getElementById("prompt-text").textContent;
         let timer;
 
         const fallbackCopy = () => {
@@ -324,21 +499,28 @@ const website = {
         };
 
         btn.addEventListener("click", async () => {
+          btn.classList.remove("is-copied", "is-failed");
           try {
             if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
             else fallbackCopy();
-            label.textContent = "Copied — now paste it into your agent";
-            status.textContent = "Onboarding prompt copied. Paste it into Claude Code, Cursor, or any agent.";
             btn.classList.add("is-copied");
+            status.textContent = "Setup prompt copied. Paste it into Claude Code, Cursor or any agent.";
           } catch {
-            label.textContent = "Couldn\'t copy — try again";
+            btn.classList.add("is-failed");
+            status.textContent = "Couldn't copy. Open View prompt and copy the text by hand.";
           }
           clearTimeout(timer);
           timer = setTimeout(() => {
-            label.textContent = idle;
+            btn.classList.remove("is-copied", "is-failed");
             status.textContent = "";
-            btn.classList.remove("is-copied");
           }, 2600);
+        });
+
+        toggle.addEventListener("click", () => {
+          const open = toggle.getAttribute("aria-expanded") !== "true";
+          toggle.setAttribute("aria-expanded", String(open));
+          toggle.querySelector("[data-label]").textContent = open ? "Hide prompt" : "View prompt";
+          panel.hidden = !open;
         });
       })();
     </script>

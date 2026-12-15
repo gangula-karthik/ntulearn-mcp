@@ -1,0 +1,196 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/registry/main/server.schema.json",
+  "servers": [
+    {
+      "name": "app.krtk.ntulearn-mcp",
+      "display_name": "ntulearn-mcp",
+      "description": "NTULearn (NTU Blackboard) for agents: courses, deadlines, grades, files, transcripts.",
+      "long_description": "MCP server and agent-first CLI for NTULearn, Nanyang Technological University's Blackboard Learn instance. Gives Claude, Claude Code, ChatGPT, Cursor, GitHub Copilot, VS Code, Zed or any MCP host read access to your NTU courses: announcements, calendar and due dates, grades and gradebook attempts, course messages, rosters and groups, content trees, file downloads, Kaltura lecture video transcripts, and FeedbackFruits and Peerceptiv peer evaluations. Ships as a single self-contained Rust binary (macOS, Linux, Windows) that also works as a token-efficient CLI. Session login via ntulearn-mcp setup (browser, self-renewing).",
+      "version": "0.8.0",
+      "url": "https://ntulearn.krtk.app",
+      "repository": "https://github.com/gangula-karthik/ntulearn-mcp",
+      "transports": {
+        "stdio": {
+          "command": "ntulearn-mcp",
+          "args": [],
+          "install": "Download from https://github.com/gangula-karthik/ntulearn-mcp/releases/latest (prebuilt binaries for macOS, Linux, Windows; verify against checksums.txt) or build with cargo build --release inside rust/."
+        }
+      },
+      "tools": [
+        {
+          "name": "ntulearn_list_courses",
+          "description": "List enrolled courses; run this first for course IDs."
+        },
+        {
+          "name": "ntulearn_get_content_tree",
+          "description": "A course's entire content tree as nested JSON."
+        },
+        {
+          "name": "ntulearn_get_course_contents",
+          "description": "One level of a course's content tree; parent_id drills into folders."
+        },
+        {
+          "name": "ntulearn_search_course_content",
+          "description": "Recursive substring search within one course."
+        },
+        {
+          "name": "ntulearn_search_all_courses",
+          "description": "Search content across all courses with breadcrumbs."
+        },
+        {
+          "name": "ntulearn_summarize_course",
+          "description": "Course briefing: instructors, dates, announcements, grades, top folders."
+        },
+        {
+          "name": "ntulearn_get_announcements",
+          "description": "Announcements across courses, newest first, optional since cutoff."
+        },
+        {
+          "name": "ntulearn_get_upcoming",
+          "description": "Calendar items and due dates across courses."
+        },
+        {
+          "name": "ntulearn_whats_new",
+          "description": "One-call digest: announcements + upcoming + gradebook since a cutoff."
+        },
+        {
+          "name": "ntulearn_get_gradebook",
+          "description": "Gradebook columns and your scores across courses."
+        },
+        {
+          "name": "ntulearn_get_gradebook_attempts",
+          "description": "Submission attempts for one assignment."
+        },
+        {
+          "name": "ntulearn_export_gradebook_csv",
+          "description": "Export your gradebook as CSV."
+        },
+        {
+          "name": "ntulearn_export_calendar_ics",
+          "description": "Export calendar items as an iCalendar .ics string."
+        },
+        {
+          "name": "ntulearn_download_file",
+          "description": "Download a content item's files to disk; destination_dir builds hierarchies."
+        },
+        {
+          "name": "ntulearn_download_course",
+          "description": "Bulk-download every file in a course."
+        },
+        {
+          "name": "ntulearn_read_file_content",
+          "description": "Read an attached file inline: PDF, Office, plain text."
+        },
+        {
+          "name": "ntulearn_list_messages",
+          "description": "Course messages, inbox and sent."
+        },
+        {
+          "name": "ntulearn_read_message",
+          "description": "Read one message with full body and recipients."
+        },
+        {
+          "name": "ntulearn_list_course_users",
+          "description": "Course roster: instructors, TAs, students."
+        },
+        {
+          "name": "ntulearn_list_course_groups",
+          "description": "Groups defined in a course."
+        },
+        {
+          "name": "ntulearn_get_group_members",
+          "description": "Members of one group."
+        },
+        {
+          "name": "ntulearn_login",
+          "description": "Interactive browser login when the session expires."
+        },
+        {
+          "name": "ntulearn_kaltura_list",
+          "description": "Enumerate Kaltura-embedded videos in a course."
+        },
+        {
+          "name": "ntulearn_kaltura_download",
+          "description": "Download a Kaltura video as MP4 from the open CDN."
+        },
+        {
+          "name": "ntulearn_kaltura_transcripts",
+          "description": "Download caption tracks as .vtt + .txt with word counts."
+        },
+        {
+          "name": "ntulearn_fbf_status",
+          "description": "FeedbackFruits peer evaluation: deadlines, progress, grade release."
+        },
+        {
+          "name": "ntulearn_fbf_reviews",
+          "description": "Your FeedbackFruits peer reviews, given or received."
+        },
+        {
+          "name": "ntulearn_fbf_rate",
+          "description": "Set one FeedbackFruits rubric rating for a teammate; dry-run by default."
+        },
+        {
+          "name": "ntulearn_fbf_comment",
+          "description": "Write the Overall comments review for a teammate; dry-run by default."
+        },
+        {
+          "name": "ntulearn_pcv_status",
+          "description": "Peerceptiv evaluation: assignment status, progress per teammate, rubric."
+        },
+        {
+          "name": "ntulearn_pcv_evals",
+          "description": "Peerceptiv reviews given and received."
+        },
+        {
+          "name": "ntulearn_pcv_rate",
+          "description": "Set one Peerceptiv rubric rating by level description or number."
+        },
+        {
+          "name": "ntulearn_pcv_comment",
+          "description": "Write the comment prompts for a teammate."
+        },
+        {
+          "name": "ntulearn_pcv_autofill",
+          "description": "Fill a whole peer evaluation with full marks and comments; dry-run default."
+        }
+      ],
+      "prompts": [
+        {
+          "name": "ntulearn-weekly-brief",
+          "description": "Weekly digest of announcements, due dates and grades."
+        },
+        {
+          "name": "ntulearn-assignment-triage",
+          "description": "Triage upcoming assignments across courses."
+        }
+      ],
+      "resources": [
+        {
+          "uri": "ntulearn://courses/{course_id}",
+          "description": "JSON course briefing for one course."
+        }
+      ],
+      "operating_systems": [
+        "macOS",
+        "Linux",
+        "Windows"
+      ],
+      "runtime": "native binary (Rust); no Python, no Node",
+      "license": "PolyForm-Noncommercial-1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0/)",
+      "pricing": "Free for personal, educational and noncommercial use",
+      "links": {
+        "website": "https://ntulearn.krtk.app",
+        "repository": "https://github.com/gangula-karthik/ntulearn-mcp",
+        "documentation": "https://github.com/gangula-karthik/ntulearn-mcp#readme",
+        "releases": "https://github.com/gangula-karthik/ntulearn-mcp/releases/latest",
+        "issues": "https://github.com/gangula-karthik/ntulearn-mcp/issues"
+      },
+      "authors": [
+        {
+          "name": "Karthik Gangula",
+          "url": "https://krtk.app"
+        }
+      ]
+    }
+  ]
+}

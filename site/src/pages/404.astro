@@ -1,0 +1,71 @@
+---
+import "../styles/global.css";
+
+const REPO = "https://github.com/gangula-karthik/ntulearn-mcp";
+const title = "Page not found — ntulearn-mcp";
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="robots" content="noindex, follow" />
+    <meta name="theme-color" content="#262624" />
+    <link rel="canonical" href="https://ntulearn.krtk.app/404" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main class="notfound">
+      <p class="code" aria-hidden="true">404</p>
+      <h1>Page not found</h1>
+      <p class="lede">
+        This page doesn't exist. The content you're after is probably on the homepage
+        or in the repository.
+      </p>
+      <div class="actions">
+        <a class="btn btn-primary" href="/">Back to ntulearn.krtk.app</a>
+        <a class="btn btn-secondary" href={REPO} target="_blank" rel="noopener">
+          GitHub repository
+        </a>
+      </div>
+    </main>
+  </body>
+</html>
+
+<style>
+  .notfound {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    max-width: 480px;
+    margin-inline: auto;
+    padding: 0 24px;
+  }
+
+  .code {
+    margin: 0 0 14px;
+    font: 600 13px/1 var(--font-mono);
+    letter-spacing: 0.2em;
+    color: var(--accent);
+  }
+
+  .notfound h1 {
+    font-size: clamp(30px, 5vw, 40px);
+    max-width: none;
+  }
+
+  .notfound .lede {
+    max-width: 420px;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 22px;
+  }
+</style>
