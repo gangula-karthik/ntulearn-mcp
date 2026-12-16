@@ -5863,6 +5863,486 @@ pub(crate) async fn h_kaltura_download(state: &AppState, args: &Value) -> Result
 }
 
 // ---------------------------------------------------------------------------
+// Ultra assessment attempts (quiz + survey) and SCORM/AICC completion
+// ---------------------------------------------------------------------------
+
+/// The provider detail object of an attempt expand payload: whichever key
+/// the attempt used (`resource/x-bb-assessment` or `-survey`).
+fn attempt_provider_detail(att: &Value) -> Option<&Value> {
+    let tad = att.get("toolAttemptDetail")?.as_object()?;
+    tad.values().next()
+}
+
+/// Distill an expand=toolAttemptDetail attempt into the compact question
+/// sheet an agent needs: one row per question with its answers, the current
+/// givenAnswer and (once graded) the automatedFeedback.
+pub(crate) fn distill_attempt(att: &Value) -> Value {
+    let detail = attempt_provider_detail(att).cloned().unwrap_or(Value::Null);
+    let mut questions: Vec<Value> = Vec::new();
+    if let Some(qas) = detail.get("questionAttempts").and_then(|v| v.as_array()) {
+        for qa in qas {
+            let q = qa.get("question").cloned().unwrap_or(Value::Null);
+            let qtype = qa
+                .get("questionType")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let mut answers: Vec<Value> = Vec::new();
+            if let Some(list) = q.get("answers").and_then(|v| v.as_array()) {
+                for (i, ans) in list.iter().enumerate() {
+                    let raw = ans
+                        .get("answerText")
+                        .and_then(|t| t.get("rawText"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    answers.push(json!({
+                        "index": i,
+                        "id": ans.get("id"),
+                        "text": parsers::strip_html(raw),
+                    }));
+                }
+            }
+            let selection_limit = q
+                .get("answerSelectionLimit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(u64::MAX);
+            let mut row = json!({
+                "id": qa.get("id"),
+                "number": qa.get("visibleQuestionNumber"),
+                "questionId": qa.get("questionId"),
+                "type": qtype,
+                "points": q.get("points"),
+                "selectionLimit": if selection_limit == u64::MAX {
+                    Value::Null
+                } else {
+                    json!(selection_limit)
+                },
+                "text": parsers::strip_html(
+                    q.get("questionText")
+                        .and_then(|t| t.get("rawText"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(""),
+                ),
+                "answers": answers,
+                "givenAnswer": qa.get("givenAnswer"),
+            });
+            if let Some(fb) = qa
+                .get("automatedFeedback")
+                .and_then(|t| t.get("rawText"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
+                row["feedback"] = Value::String(parsers::strip_html(fb));
+            }
+            questions.push(row);
+        }
+    }
+    json!({
+        "attemptId": att.get("id"),
+        "status": att.get("status"),
+        "score": att.get("displayGrade").and_then(|g| g.get("score")),
+        "grade": att.get("displayGrade").and_then(|g| g.get("grade")),
+        "possiblePoints": detail.get("possiblePoints"),
+        "timeLimitSeconds": detail.get("timeLimitSeconds"),
+        "questions": questions,
+    })
+}
+
+/// `ntulearn_quiz_questions` — one attempt's questions, answers and current
+/// given answers (read). `raw=true` returns the full expand payload.
+pub(crate) async fn h_quiz_questions(state: &AppState, args: &Value) -> Result<Value, String> {
+    let course_id = str_arg(args, "course_id").unwrap_or("").to_string();
+    validate_bb_id(&course_id, "course_id")?;
+    let attempt_id = str_arg(args, "attempt_id").unwrap_or("").to_string();
+    validate_bb_id(&attempt_id, "attempt_id")?;
+    let raw = bool_arg(args, "raw", false);
+    let _fmt = response_format(args)?;
+
+    let att = state
+        .client
+        .quiz_get_attempt(&course_id, &attempt_id)
+        .await
+        .map_err(err_str)?;
+    if raw {
+        return Ok(att);
+    }
+    Ok(distill_attempt(&att))
+}
+
+/// `ntulearn_quiz_start_attempt` — stage a new attempt on a gradebook
+/// column (the Ultra "Start" button). dry_run=true (default) shows the
+/// request; dry_run=false CREATES the attempt — which on attempt-limited
+/// quizzes consumes one attempt even if never answered.
+pub(crate) async fn h_quiz_start_attempt(state: &AppState, args: &Value) -> Result<Value, String> {
+    let course_id = str_arg(args, "course_id").unwrap_or("").to_string();
+    validate_bb_id(&course_id, "course_id")?;
+    let column_id = str_arg(args, "column_id").unwrap_or("").to_string();
+    validate_bb_id(&column_id, "column_id")?;
+    let assessment_type = str_arg(args, "assessment_type")
+        .unwrap_or("Test")
+        .to_string();
+    if !matches!(assessment_type.as_str(), "Test" | "Survey") {
+        return Err("assessment_type must be 'Test' or 'Survey'".to_string());
+    }
+    let dry_run = bool_arg(args, "dry_run", true);
+    let _fmt = response_format(args)?;
+
+    let (handle, kind) = if assessment_type == "Survey" {
+        ("resource/x-bb-assessment-survey", "Survey")
+    } else {
+        ("resource/x-bb-assessment", "Test")
+    };
+    let body = json!({
+        "stagedAttemptGrades": [],
+        "scoreProviderHandle": {"handle": handle},
+        "status": "IN_PROGRESS",
+        "toolAttemptDetail": {
+            handle: {"type": kind}
+        },
+    });
+    if dry_run {
+        return Ok(json!({
+            "dryRun": true,
+            "method": "POST",
+            "url": format!("/learn/api/v1/courses/{course_id}/gradebook/columns/{column_id}/attempts"),
+            "payload": body,
+            "warning": "creating an attempt consumes one of the allowed attempts on \
+                        attempt-limited quizzes — check ntulearn_get_gradebook_attempts first",
+            "note": "dry run: nothing was sent",
+        }));
+    }
+    let created = state
+        .client
+        .quiz_create_attempt(&course_id, &column_id, &assessment_type)
+        .await
+        .map_err(err_str)?;
+    Ok(json!({
+        "dryRun": false,
+        "attempt": created,
+        "attemptId": created.get("id"),
+        "nextStep": format!(
+            "questions: ntulearn_quiz_questions(attempt_id='{}')",
+            created.get("id").and_then(|v| v.as_str()).unwrap_or("?")
+        ),
+    }))
+}
+
+/// Resolve one answers[] entry to its question attempt: by exact id, or by a
+/// case-insensitive substring of the question text (must be unique).
+fn resolve_question_attempt<'a>(qas: &'a [Value], reference: &str) -> Result<&'a Value, String> {
+    if let Some(hit) = qas
+        .iter()
+        .find(|qa| qa.get("id").and_then(|v| v.as_str()) == Some(reference))
+    {
+        return Ok(hit);
+    }
+    let needle = reference.to_lowercase();
+    let matches: Vec<&Value> = qas
+        .iter()
+        .filter(|qa| {
+            let text = qa
+                .get("question")
+                .and_then(|q| q.get("questionText"))
+                .and_then(|t| t.get("rawText"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            text.to_lowercase().contains(&needle)
+        })
+        .collect();
+    match matches.as_slice() {
+        [one] => Ok(one),
+        [] => Err(format!(
+            "no question in this attempt matches {reference:?} (by id or text substring)"
+        )),
+        many => Err(format!(
+            "{reference:?} is ambiguous — it matches {} questions; use the question \
+             attempt id from ntulearn_quiz_questions instead",
+            many.len()
+        )),
+    }
+}
+
+/// Build the SPA-shaped answer PATCH for one question attempt from an
+/// agent-supplied `answer` value: choice indexes → bool array, bool for
+/// either/true-false, non-empty string for essay.
+fn build_answer_patch(qa: &Value, answer: &Value) -> Result<Value, String> {
+    let q = qa.get("question").cloned().unwrap_or(Value::Null);
+    let qtype = qa
+        .get("questionType")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let given = match answer {
+        Value::Array(idx) => {
+            let answers = q.get("answers").and_then(|v| v.as_array()).ok_or_else(|| {
+                format!("question type {qtype:?} has no answer list — pass a bool or text")
+            })?;
+            let mut flags = vec![false; answers.len()];
+            let mut picked = 0usize;
+            for v in idx.iter() {
+                let i = v
+                    .as_u64()
+                    .ok_or_else(|| format!("answer indexes must be integers, got {v}"))?
+                    as usize;
+                if i >= flags.len() {
+                    return Err(format!(
+                        "answer index {i} out of range (0..{})",
+                        flags.len()
+                    ));
+                }
+                if !flags[i] {
+                    picked += 1;
+                }
+                flags[i] = true;
+            }
+            if let Some(limit) = q.get("answerSelectionLimit").and_then(|v| v.as_u64()) {
+                if picked > limit as usize {
+                    return Err(format!(
+                        "this question allows at most {limit} selected answer(s) \
+                         (answerSelectionLimit) — got {picked}"
+                    ));
+                }
+            }
+            Value::Array(flags.into_iter().map(Value::Bool).collect())
+        }
+        Value::Bool(b) => Value::Bool(*b),
+        Value::String(s) => {
+            if s.trim().is_empty() {
+                return Err(
+                    "essay answers must be non-empty (the API rejects empty strings)".to_string(),
+                );
+            }
+            Value::String(s.clone())
+        }
+        other => {
+            return Err(format!(
+                "answer must be choice indexes [0,2], a bool, or text — got {other}"
+            ))
+        }
+    };
+    Ok(json!({
+        "questionType": qtype,
+        "givenAnswer": given,
+        "question": q,
+    }))
+}
+
+/// `ntulearn_quiz_save_answers` — save answers on a staged (IN_PROGRESS)
+/// attempt. answers=[{question: id-or-substring, answer: [0,2] | true |
+/// "text"}]. dry_run=true (default) resolves and shows each PATCH.
+pub(crate) async fn h_quiz_save_answers(state: &AppState, args: &Value) -> Result<Value, String> {
+    let course_id = str_arg(args, "course_id").unwrap_or("").to_string();
+    validate_bb_id(&course_id, "course_id")?;
+    let attempt_id = str_arg(args, "attempt_id").unwrap_or("").to_string();
+    validate_bb_id(&attempt_id, "attempt_id")?;
+    let dry_run = bool_arg(args, "dry_run", true);
+    let _fmt = response_format(args)?;
+
+    // MCP passes an array; the CLI passes the same array as a JSON string.
+    let entries: Vec<Value> = match args.get("answers") {
+        Some(Value::Array(a)) => a.clone(),
+        Some(Value::String(s)) => {
+            serde_json::from_str(s).map_err(|e| format!("answers is not valid JSON: {e}"))?
+        }
+        _ => return Err("answers must be an array of {question, answer} objects".to_string()),
+    };
+    if entries.is_empty() {
+        return Err("answers is empty — nothing to save".to_string());
+    }
+
+    let att = state
+        .client
+        .quiz_get_attempt(&course_id, &attempt_id)
+        .await
+        .map_err(err_str)?;
+    let status = att
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if status != "IN_PROGRESS" {
+        return Err(format!(
+            "attempt {attempt_id} is {status}, not IN_PROGRESS — answers can only be \
+             saved on a staged attempt (ntulearn_quiz_start_attempt)"
+        ));
+    }
+    let qas = attempt_provider_detail(&att)
+        .and_then(|d| d.get("questionAttempts"))
+        .and_then(|v| v.as_array())
+        .cloned()
+        .ok_or("this attempt exposes no questionAttempts (is it an assessment attempt?")?;
+
+    let mut actions: Vec<Value> = Vec::new();
+    for entry in &entries {
+        let reference = entry
+            .get("question")
+            .and_then(|v| v.as_str())
+            .ok_or("each answers[] entry needs a 'question' (id or text substring)")?;
+        let answer = entry
+            .get("answer")
+            .ok_or("each answers[] entry needs an 'answer' ([0,2] | true | \"text\")")?;
+        let qa = resolve_question_attempt(&qas, reference)?;
+        let patch = build_answer_patch(qa, answer)?;
+        let qa_id = qa.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+        actions.push(json!({
+            "method": "PATCH",
+            "url": format!(
+                "/learn/api/v1/courses/{course_id}/gradebook/attempts/{attempt_id}/assessment/answers/{qa_id}"
+            ),
+            "qaId": qa_id,
+            "question": parsers::strip_html(
+                qa.get("question")
+                    .and_then(|q| q.get("questionText"))
+                    .and_then(|t| t.get("rawText"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+            ),
+            "payload": patch,
+        }));
+    }
+
+    if dry_run {
+        return Ok(json!({
+            "dryRun": true,
+            "attemptId": attempt_id,
+            "actions": actions,
+            "note": "dry run: nothing was sent",
+        }));
+    }
+
+    // Fan the per-answer PATCHes out with bounded concurrency: each targets a
+    // distinct answer sub-resource (the Ultra SPA saves per-question the same
+    // way), so N answers cost ceil(N/limit) waves instead of N serial RTTs.
+    // The client's own http_limit semaphore still bounds total in-flight
+    // requests. Results keep input order; per-answer failures don't abort.
+    let results = bounded_map(actions.clone(), fanout_limit(), |action| {
+        let c = &state.client;
+        let course_id = course_id.clone();
+        let attempt_id = attempt_id.clone();
+        async move {
+            let qa_id = action["qaId"].as_str().unwrap_or_default();
+            let res = c
+                .quiz_save_answer(&course_id, &attempt_id, qa_id, &action["payload"])
+                .await;
+            let (ok, response) = match res {
+                Ok(v) => (true, v),
+                Err(e) => (false, Value::String(err_str(e))),
+            };
+            json!({
+                "url": action["url"],
+                "question": action["question"],
+                "ok": ok,
+                "response": response,
+            })
+        }
+    })
+    .await;
+    let saved = results
+        .iter()
+        .filter(|r| r["ok"] == Value::Bool(true))
+        .count();
+    Ok(json!({
+        "dryRun": false,
+        "attemptId": attempt_id,
+        "saved": saved,
+        "of": actions.len(),
+        "actions": results,
+        "nextStep": format!(
+            "submit: ntulearn_quiz_submit_attempt(attempt_id='{attempt_id}', dry_run=false)"
+        ),
+    }))
+}
+
+/// `ntulearn_quiz_submit_attempt` — finish a staged attempt (PATCH to
+/// NEEDS_GRADING). dry_run=true (default) shows the request.
+pub(crate) async fn h_quiz_submit_attempt(state: &AppState, args: &Value) -> Result<Value, String> {
+    let course_id = str_arg(args, "course_id").unwrap_or("").to_string();
+    validate_bb_id(&course_id, "course_id")?;
+    let attempt_id = str_arg(args, "attempt_id").unwrap_or("").to_string();
+    validate_bb_id(&attempt_id, "attempt_id")?;
+    let assessment_type = str_arg(args, "assessment_type")
+        .unwrap_or("Test")
+        .to_string();
+    if !matches!(assessment_type.as_str(), "Test" | "Survey") {
+        return Err("assessment_type must be 'Test' or 'Survey'".to_string());
+    }
+    let dry_run = bool_arg(args, "dry_run", true);
+    let _fmt = response_format(args)?;
+
+    let (handle, kind) = if assessment_type == "Survey" {
+        ("resource/x-bb-assessment-survey", "Survey")
+    } else {
+        ("resource/x-bb-assessment", "Test")
+    };
+    let body = json!({
+        "toolAttemptDetail": {
+            handle: {"type": kind}
+        },
+        "status": "NEEDS_GRADING",
+        "studentSubmission": null,
+    });
+    if dry_run {
+        return Ok(json!({
+            "dryRun": true,
+            "method": "PATCH",
+            "url": format!(
+                "/learn/api/v1/courses/{course_id}/gradebook/attempts/{attempt_id}?autoSubmitted=false&expand=attemptReceipt.lateSubmission"
+            ),
+            "payload": body,
+            "note": "dry run: nothing was sent",
+        }));
+    }
+    let submitted = state
+        .client
+        .quiz_submit_attempt(&course_id, &attempt_id, &assessment_type)
+        .await
+        .map_err(err_str)?;
+    Ok(json!({
+        "dryRun": false,
+        "attempt": submitted,
+        "status": submitted.get("status"),
+        "score": submitted.get("displayGrade").and_then(|g| g.get("score")),
+        "receipt": submitted.get("attemptReceipt"),
+    }))
+}
+
+/// `ntulearn_scorm_complete` — mark a Rustici SCORM content item complete
+/// via its AICC endpoint (PutParam). dry_run=true (default) resolves the
+/// session and shows the request.
+pub(crate) async fn h_scorm_complete(state: &AppState, args: &Value) -> Result<Value, String> {
+    let course_id = str_arg(args, "course_id").unwrap_or("").to_string();
+    validate_bb_id(&course_id, "course_id")?;
+    let content_id = str_arg(args, "content_id").unwrap_or("").to_string();
+    validate_bb_id(&content_id, "content_id")?;
+    let score = args.get("score").and_then(|v| v.as_i64()).unwrap_or(100);
+    if !(0..=100).contains(&score) {
+        return Err("score must be 0..=100".to_string());
+    }
+    let lesson_status = str_arg(args, "lesson_status").unwrap_or("C").to_string();
+    if !matches!(lesson_status.as_str(), "C" | "I" | "P" | "F") {
+        return Err("lesson_status must be one of C, I, P, F (AICC codes)".to_string());
+    }
+    let time = str_arg(args, "time").unwrap_or("00:25:00").to_string();
+    let engine_path = str_arg(args, "engine_path")
+        .unwrap_or(crate::scorm::DEFAULT_ENGINE_PATH)
+        .to_string();
+    let dry_run = bool_arg(args, "dry_run", true);
+    let _fmt = response_format(args)?;
+
+    crate::scorm::complete(
+        state,
+        &course_id,
+        &content_id,
+        score,
+        &lesson_status,
+        &time,
+        &engine_path,
+        dry_run,
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
 // render_for_tool — mirror of Python common.emit: markdown text (when
 // requested) followed by the pretty-JSON payload, or just the payload.
 // ---------------------------------------------------------------------------

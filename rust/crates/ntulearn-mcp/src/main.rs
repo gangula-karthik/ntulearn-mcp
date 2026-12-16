@@ -25,6 +25,7 @@ mod prompts;
 mod registry;
 mod render;
 mod resources;
+mod scorm;
 mod setup;
 mod toon;
 mod tools;

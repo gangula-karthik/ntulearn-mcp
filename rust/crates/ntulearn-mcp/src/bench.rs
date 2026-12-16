@@ -13,6 +13,9 @@
 //!     cold), plus process spawn overhead
 //!   * **Concurrency** — the same command suite run sequentially vs through
 //!     the concurrent `multi` path
+//!   * **Quiz/SCORM paths** — attempt-distill CPU + question-sheet token
+//!     size, the save-answers fan-out end-to-end against the mock (1 attempt
+//!     GET + N per-answer PATCHes), and SCORM launch parsing
 //!
 //! Everything is self-contained: the mock server, fixtures, and timing live
 //! here, so `selfbench` is reproducible on any machine with zero setup.
@@ -25,6 +28,8 @@ static MOCK_REQUESTS: AtomicU64 = AtomicU64::new(0);
 static MOCK_ENROLL: AtomicU64 = AtomicU64::new(0);
 static MOCK_COURSE: AtomicU64 = AtomicU64::new(0);
 static MOCK_OTHER: AtomicU64 = AtomicU64::new(0);
+static MOCK_QUIZ_GET: AtomicU64 = AtomicU64::new(0);
+static MOCK_QUIZ_PATCH: AtomicU64 = AtomicU64::new(0);
 
 fn mock_requests() -> u64 {
     MOCK_REQUESTS.load(Ordering::Relaxed)
@@ -32,10 +37,12 @@ fn mock_requests() -> u64 {
 
 fn mock_breakdown() -> String {
     format!(
-        "enrollments={} course-gets={} other={}",
+        "enrollments={} course-gets={} other={} quiz-gets={} answer-patches={}",
         MOCK_ENROLL.load(Ordering::Relaxed),
         MOCK_COURSE.load(Ordering::Relaxed),
-        MOCK_OTHER.load(Ordering::Relaxed)
+        MOCK_OTHER.load(Ordering::Relaxed),
+        MOCK_QUIZ_GET.load(Ordering::Relaxed),
+        MOCK_QUIZ_PATCH.load(Ordering::Relaxed)
     )
 }
 
@@ -69,6 +76,74 @@ fn est_tokens(chars: usize) -> usize {
 // Mock Blackboard API
 // ---------------------------------------------------------------------------
 
+/// Questions in the quiz fixture / answers in the save fan-out. Override
+/// with `NTULEARN_BENCH_QUIZ_QS`.
+fn quiz_question_count() -> usize {
+    std::env::var("NTULEARN_BENCH_QUIZ_QS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(40)
+}
+
+/// A synthetic `expand=toolAttemptDetail` attempt payload with `n`
+/// questions — shape-matched to what the Ultra API returns: HTML-flavored
+/// question/answer text, current givenAnswer, automatedFeedback, every
+/// 4th question an Essay. Status stays IN_PROGRESS so save-answers runs.
+fn fixture_attempt(n: usize) -> Value {
+    let question_attempts: Vec<Value> = (1..=n)
+        .map(|i| {
+            let answers: Vec<Value> = (0..4)
+                .map(|k| {
+                    json!({
+                        "id": format!("_qa{i}a{k}_1"),
+                        "answerText": {"rawText": format!(
+                            "<p>Choice {k} for question {i}, padded with realistic wording \
+                             so the text fields are not trivially small.</p>"
+                        )},
+                    })
+                })
+                .collect();
+            json!({
+                "id": format!("_qa{i}_1"),
+                "questionId": format!("_q{i}_1"),
+                "visibleQuestionNumber": i,
+                "questionType": if i % 4 == 0 { "Essay" } else { "Multiple Choice" },
+                "givenAnswer": if i % 3 == 0 {
+                    json!([false, true, false, false])
+                } else {
+                    Value::Null
+                },
+                "automatedFeedback": {"rawText": format!(
+                    "<p>Feedback for question {i}: revisit the lecture notes.</p>"
+                )},
+                "question": {
+                    "id": format!("_q{i}_1"),
+                    "points": 2,
+                    "questionText": {"rawText": format!(
+                        "<p>Question {i}: which statement about topic {i} is correct? \
+                         Padded to a realistic length with html markup.</p>"
+                    )},
+                    "answerSelectionLimit": 1,
+                    "answers": answers,
+                },
+            })
+        })
+        .collect();
+    json!({
+        "id": "_34000001_1",
+        "status": "IN_PROGRESS",
+        "displayGrade": {"score": Value::Null, "grade": Value::Null},
+        "toolAttemptDetail": {
+            "resource/x-bb-assessment": {
+                "possiblePoints": n * 2,
+                "timeLimitSeconds": 3600,
+                "questionAttempts": question_attempts,
+            }
+        },
+    })
+}
+
 fn fixture_courses() -> Vec<Value> {
     (1..=mock_course_count())
         .map(|n| {
@@ -95,13 +170,41 @@ async fn mock_server() -> anyhow::Result<String> {
             };
             tokio::spawn(async move {
                 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-                let mut buf = vec![0u8; 8192];
-                // Read until end of headers (GET requests only).
-                let n = match sock.read(&mut buf).await {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => n,
+                // Read the full request: headers first, then Content-Length
+                // bytes of body (answer PATCHes carry JSON bodies).
+                let mut req_bytes: Vec<u8> = Vec::with_capacity(2048);
+                let mut chunk = [0u8; 4096];
+                let header_end = loop {
+                    let n = match sock.read(&mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => n,
+                    };
+                    req_bytes.extend_from_slice(&chunk[..n]);
+                    if let Some(i) = req_bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break i;
+                    }
                 };
-                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let head = String::from_utf8_lossy(&req_bytes[..header_end]).to_string();
+                let content_length = head
+                    .lines()
+                    .find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        if k.trim().eq_ignore_ascii_case("content-length") {
+                            v.trim().parse::<usize>().ok()
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or(0);
+                let total = header_end + 4 + content_length;
+                while req_bytes.len() < total {
+                    let n = match sock.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => n,
+                    };
+                    req_bytes.extend_from_slice(&chunk[..n]);
+                }
+                let req = String::from_utf8_lossy(&req_bytes).to_string();
                 let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
                 MOCK_REQUESTS.fetch_add(1, Ordering::Relaxed);
                 if std::env::var("NTULEARN_BENCH_TRACE").is_ok() {
@@ -224,6 +327,17 @@ async fn mock_server() -> anyhow::Result<String> {
                             .unwrap_or_else(|| json!({"id": cid, "name": cid, "availability": {"available": "Yes"}}));
                         let _ = &mut courses;
                         serde_json::to_string(&pick).unwrap()
+                    }
+                } else if path.starts_with("/learn/api/v1/") {
+                    // Quiz/assessment endpoints on the internal Ultra API.
+                    if path.contains("/assessment/answers/") {
+                        // One per-answer PATCH (quiz_save_answer).
+                        MOCK_QUIZ_PATCH.fetch_add(1, Ordering::Relaxed);
+                        "{}".to_string()
+                    } else {
+                        // The attempt expand GET (quiz_get_attempt).
+                        MOCK_QUIZ_GET.fetch_add(1, Ordering::Relaxed);
+                        serde_json::to_string(&fixture_attempt(quiz_question_count())).unwrap()
                     }
                 } else {
                     "{}".to_string()
@@ -553,6 +667,104 @@ pub async fn run(verbose: bool) -> i32 {
         );
         assert_eq!(total, 403, "tree walk missed nodes (expected 13+65+325)");
     }
+
+    // ---- 3d. Quiz/SCORM tool paths ----------------------------------------
+    // The ruler for quiz/SCORM hillclimbs: distill CPU, question-sheet
+    // token size, the save-answers fan-out end-to-end (1 attempt GET +
+    // N per-answer PATCHes through the client's concurrency machinery),
+    // and SCORM launch parsing.
+    println!("\n[quiz] attempt distill (60-question fixture, 200 iterations)");
+    let att60 = fixture_attempt(60);
+    let t0 = Instant::now();
+    for _ in 0..200 {
+        std::hint::black_box(crate::handlers::distill_attempt(std::hint::black_box(&att60)));
+    }
+    let distill_per = t0.elapsed() / 200;
+    let sheet = crate::handlers::distill_attempt(&att60);
+    let raw_chars = serde_json::to_string(&att60).unwrap_or_default().len();
+    let sheet_chars = serde_json::to_string(&sheet).unwrap_or_default().len();
+    println!("  distill 60 questions   : {:>7.1?}/iter", distill_per);
+    println!(
+        "  question sheet         : {:>7} chars ≈ {:>6} tok (raw expand {} ch — {:.1}x smaller)",
+        sheet_chars,
+        est_tokens(sheet_chars),
+        raw_chars,
+        raw_chars as f64 / sheet_chars as f64
+    );
+
+    println!("\n[quiz] scorm parse (launch form + player config, 200 iterations)");
+    let launch_html = "<html><body><form id=\"launchForm\" action=\"delivery/PlayerLink.asp\" \
+                       method=\"post\"><input type=\"hidden\" name=\"registration\" \
+                       value=\"_6236459_1-_2304180_1\"/><input type=\"hidden\" \
+                       name=\"packageId\" value=\"12345\"/><input type=\"hidden\" \
+                       name=\"courseId\" value=\"_2716570_1\"/><input type=\"hidden\" \
+                       name=\"playerVersion\" value=\"modern\"/></form></body></html>";
+    let pc_js = "var RSCP_CFG = {aiccResultsPage: 'https://ntulearn.example.edu/webapps/\
+                 scor-scormengine-BB5dcb73f79ba4c/ProcessAiccRequest.jsp', sessionId: \
+                 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', confId: \
+                 '12345678-1234-1234-1234-123456789012'};";
+    // Validate the fixtures parse (the timed loop must measure the real
+    // path, not an early Err return).
+    assert!(crate::scorm::parse_launch_form(launch_html).is_ok());
+    assert!(crate::scorm::last_quoted_guid(pc_js).is_some());
+    let t0 = Instant::now();
+    for _ in 0..200 {
+        let _ = std::hint::black_box(crate::scorm::parse_launch_form(std::hint::black_box(launch_html)));
+        std::hint::black_box(crate::scorm::last_quoted_guid(std::hint::black_box(pc_js)));
+    }
+    println!("  parse chain            : {:>7.1?}/iter", t0.elapsed() / 200);
+
+    let n = quiz_question_count();
+    println!(
+        "\n[quiz] quiz_save_answers end-to-end, {n} answers, cold cache, mock RTT {} ms",
+        mock_latency_ms()
+    );
+    // Even questions resolved by exact id, odd ones by text substring —
+    // both resolution paths a real caller uses. Every 4th question is an
+    // Essay in the fixture, so it gets text answers.
+    let answers: Vec<Value> = (1..=n)
+        .map(|i| {
+            let question = if i % 2 == 0 {
+                json!(format!("_qa{i}_1"))
+            } else {
+                json!(format!("question {i}: which"))
+            };
+            let answer = if i % 4 == 0 {
+                json!(format!("Essay answer for question {i}, padded to a realistic length."))
+            } else {
+                json!([(i % 4) as u64])
+            };
+            json!({"question": question, "answer": answer})
+        })
+        .collect();
+    let save_args = json!({
+        "course_id": "_100001_1",
+        "attempt_id": "_34000001_1",
+        "answers": answers,
+        "dry_run": false,
+    });
+    let mut dts: Vec<Duration> = Vec::new();
+    let mut reqs = 0u64;
+    for _ in 0..3 {
+        let state = build_cold_state().await;
+        let before = mock_requests();
+        let t0 = Instant::now();
+        let out = crate::handlers::dispatch_value(&state, "quiz_save_answers", &save_args)
+            .await
+            .expect("quiz save run");
+        dts.push(t0.elapsed());
+        reqs = mock_requests() - before;
+        assert_eq!(
+            out["saved"].as_u64(),
+            Some(n as u64),
+            "quiz save lost answers (fixture or fan-out broke)"
+        );
+    }
+    println!(
+        "  save {n:<3} answers (median): {:>7.1?}  ({reqs} HTTP reqs: {})",
+        dts[1],
+        mock_breakdown()
+    );
 
     // ---- 4. Concurrency: sequential vs multi -----------------------------
     println!("\n[concurrency] 4 commands, cold cache each");

@@ -13,7 +13,7 @@ Kaltura lecture video transcripts, FeedbackFruits and Peerceptiv peer evaluation
 your calendar to `.ics` and your gradebook to `.csv`.
 
 One small self-contained Rust binary. No Python, no pip, no virtualenv. Built-in minimal MCP
-stdio implementation, **34 MCP tools**, 2 prompt templates, 1 course resource URI — and the same
+stdio implementation, **39 MCP tools**, 2 prompt templates, 1 course resource URI — and the same
 binary doubles as a **token-efficient command-line CLI** so your agent reads results in a few
 hundred tokens instead of a few thousand.
 
@@ -67,7 +67,7 @@ That's it. The binary serves MCP over stdio with no arguments and acts as a CLI 
 no devtools — after which sessions renew silently in the background. No terminal? Ask your agent
 to call the `ntulearn_login` tool.
 
-## MCP tools (34)
+## MCP tools (39)
 
 Most tools aggregate across all your enrolled courses by default — you rarely pass course IDs.
 
@@ -106,6 +106,11 @@ Most tools aggregate across all your enrolled courses by default — you rarely 
 | `ntulearn_kaltura_list` | Enumerate Kaltura-embedded videos in a course (titles, entry IDs). |
 | `ntulearn_kaltura_transcripts` | Download caption tracks as `.vtt` + `.txt` with word counts — one video or a whole course. |
 | `ntulearn_kaltura_download` | Download a Kaltura video as MP4 from the open CDN (`smallest`/`best`/`original`). |
+| `ntulearn_quiz_questions` | One quiz/survey attempt as a compact question sheet: choices, points, your answers, auto-feedback. |
+| `ntulearn_quiz_start_attempt` | Stage a new quiz attempt (the Ultra "Start" button). ⚠ consumes an attempt on limited quizzes; dry-run default. |
+| `ntulearn_quiz_save_answers` | Save answers on a staged attempt — by question id or unique text substring; `[0,2]`/bool/essay text; dry-run default. |
+| `ntulearn_quiz_submit_attempt` | Submit a staged attempt for auto-grading; dry-run default. |
+| `ntulearn_scorm_complete` | Mark a SCORM module complete via its AICC endpoint (PutParam); dry-run default. |
 | `ntulearn_login` | Interactive browser login when the session expires. |
 
 Plus: two prompt templates (`ntulearn-weekly-brief`, `ntulearn-assignment-triage`) that chain the
@@ -115,7 +120,7 @@ Read-only tools default to the token-optimized TOON format; pass `response_forma
 
 ## Why the CLI: about 64x fewer tokens
 
-MCP hosts inject every tool's schema into context **every turn** (~8.8k tokens for 34 tools). The
+MCP hosts inject every tool's schema into context **every turn** (~10k tokens for 39 tools). The
 same binary as a plain CLI prints compact TSV your agent reads in a few hundred tokens:
 
 ```bash
@@ -143,6 +148,7 @@ messages | message | users | groups | members
 fbf | fbf-reviews | fbf-rate | fbf-comment
 pcv | pcv-evals | pcv-rate | pcv-comment | pcv-auto
 kaltura-list | kaltura-transcripts | kaltura-download
+quiz | quiz-start | quiz-ans | quiz-submit | scorm
 ```
 
 Output formats: compact TSV (default), `--json`, `--md`, `--toon`

@@ -229,6 +229,38 @@ where
         .await
 }
 
+/// Extract the XSRF token from a BbRouter cookie value: the GUID in the
+/// `xsrf:` segment. The Ultra SPA sends it as the `X-Blackboard-XSRF`
+/// header on every write request.
+fn xsrf_from_cookie(value: &str) -> Option<String> {
+    let rest = value.split("xsrf:").nth(1)?;
+    let tok = rest.split(',').next().unwrap_or("").trim();
+    if tok.is_empty() {
+        None
+    } else {
+        Some(tok.to_string())
+    }
+}
+
+/// (provider handle, tool type) for an assessment kind. Tests use
+/// `resource/x-bb-assessment`, surveys `resource/x-bb-assessment-survey`.
+fn assessment_provider(assessment_type: &str) -> (&'static str, &'static str) {
+    if assessment_type.eq_ignore_ascii_case("survey") {
+        ("resource/x-bb-assessment-survey", "Survey")
+    } else {
+        ("resource/x-bb-assessment", "Test")
+    }
+}
+
+/// Percent-encode a query string from owned pairs (used by the SCORM module).
+pub(crate) fn encode_query(params: &[(String, String)]) -> String {
+    let borrowed: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    build_query(&borrowed)
+}
+
 fn build_query(params: &[(&str, &str)]) -> String {
     params
         .iter()
@@ -1572,6 +1604,157 @@ impl NTULearnClient {
         let value = Value::Array(items);
         self.cache_write("get_user_attempts", &path, &[], None, &value);
         Ok(value)
+    }
+
+    // ==========================================================================
+    // Ultra assessment attempts (internal /learn/api/v1 — quiz + survey flow)
+    // ==========================================================================
+
+    /// Authenticated JSON write (POST/PATCH) against the internal Learn API
+    /// the Ultra SPA itself uses, with the `X-Blackboard-XSRF` header derived
+    /// from the BbRouter cookie value. One 401 recovery pass (refresh hook /
+    /// silent re-capture) then a single retry — a 401 means the server
+    /// rejected the request before processing, so the retry cannot double-
+    /// apply. Network errors are NEVER retried: a create-attempt that died
+    /// mid-flight may have been applied, and re-sending it would consume a
+    /// second quiz attempt.
+    async fn authed_write_json(
+        &self,
+        method: &str,
+        path: &str,
+        query: &[(&str, &str)],
+        body: &Value,
+    ) -> ClientResult<Value> {
+        let url = self.build_authed_url(path, query);
+        for attempt in 1..=2usize {
+            let _permit = self.http_limit.acquire().await.ok();
+            let cookie = self.current_cookie().await;
+            let mut req = match method {
+                "POST" => self.http.post(&url),
+                "PATCH" => self.http.patch(&url),
+                other => {
+                    return Err(ClientError::Other(format!(
+                        "unsupported write method {other}"
+                    )))
+                }
+            };
+            req = req
+                .header("Cookie", format!("BbRouter={cookie}"))
+                .header(reqwest::header::CONTENT_TYPE, "application/json");
+            if let Some(xsrf) = xsrf_from_cookie(&cookie) {
+                req = req.header("X-Blackboard-XSRF", xsrf);
+            }
+            let resp = req.json(body).send().await.map_err(ClientError::Network)?;
+            let status = resp.status().as_u16();
+            if status == 401 {
+                self.cache.invalidate_user(&self.user_scope);
+                if attempt == 1 {
+                    let resolved = {
+                        let g = self.cookie.lock().await;
+                        g.refresh.as_ref().and_then(|f| f())
+                    };
+                    let new_cookie = match resolved {
+                        Some(nc) if nc != cookie => Some(nc),
+                        _ => self.silent_recapture().await,
+                    };
+                    if let Some(nc) = new_cookie {
+                        if nc != self.current_cookie().await {
+                            cookie::write_cookie(&nc);
+                            self.set_cookie(nc).await;
+                            continue;
+                        }
+                    }
+                }
+                return Err(ClientError::Auth);
+            }
+            if !is_success_status(status) {
+                let b = resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
+                return Err(ClientError::api(status, &String::from_utf8_lossy(&b), path));
+            }
+            let bytes = resp.bytes().await.map(|b| b.to_vec())?;
+            if bytes.iter().all(|b| b.is_ascii_whitespace()) {
+                return Ok(Value::Null);
+            }
+            return serde_json::from_slice(&bytes).map_err(ClientError::Json);
+        }
+        Err(ClientError::Auth)
+    }
+
+    /// Create (stage) an attempt on a gradebook column, exactly as the Ultra
+    /// "Start" button does. WARNING: on attempt-limited quizzes this CONSUMES
+    /// one of the allowed attempts even if never answered — check
+    /// `get_gradebook_attempts` first.
+    pub async fn quiz_create_attempt(
+        &self,
+        course_id: &str,
+        column_id: &str,
+        assessment_type: &str,
+    ) -> ClientResult<Value> {
+        let path =
+            format!("/learn/api/v1/courses/{course_id}/gradebook/columns/{column_id}/attempts");
+        let (handle, kind) = assessment_provider(assessment_type);
+        let body = json!({
+            "stagedAttemptGrades": [],
+            "scoreProviderHandle": {"handle": handle},
+            "status": "IN_PROGRESS",
+            "toolAttemptDetail": {
+                handle: {"type": kind}
+            },
+        });
+        self.authed_write_json("POST", &path, &[], &body).await
+    }
+
+    /// One attempt with its questions and current answers
+    /// (`expand=toolAttemptDetail`). Never cached — attempt state is live.
+    pub async fn quiz_get_attempt(&self, course_id: &str, attempt_id: &str) -> ClientResult<Value> {
+        let path = format!("/learn/api/v1/courses/{course_id}/gradebook/attempts/{attempt_id}");
+        let url = self.build_authed_url(&path, &[("expand", "toolAttemptDetail")]);
+        let raw = self.authed_get_raw(&url).await?;
+        serde_json::from_slice(&raw.bytes).map_err(ClientError::Json)
+    }
+
+    /// Save one answer: PATCH the question attempt with the SPA's answer
+    /// payload (questionType + givenAnswer + the full question record).
+    pub async fn quiz_save_answer(
+        &self,
+        course_id: &str,
+        attempt_id: &str,
+        question_attempt_id: &str,
+        patch: &Value,
+    ) -> ClientResult<Value> {
+        let path = format!(
+            "/learn/api/v1/courses/{course_id}/gradebook/attempts/{attempt_id}/assessment/answers/{question_attempt_id}"
+        );
+        self.authed_write_json("PATCH", &path, &[], patch).await
+    }
+
+    /// Submit (finish) a staged attempt: PATCH to NEEDS_GRADING, which hands
+    /// the attempt to auto-grading.
+    pub async fn quiz_submit_attempt(
+        &self,
+        course_id: &str,
+        attempt_id: &str,
+        assessment_type: &str,
+    ) -> ClientResult<Value> {
+        let path = format!("/learn/api/v1/courses/{course_id}/gradebook/attempts/{attempt_id}");
+        let (handle, kind) = assessment_provider(assessment_type);
+        let body = json!({
+            "toolAttemptDetail": {
+                handle: {"type": kind}
+            },
+            "status": "NEEDS_GRADING",
+            "studentSubmission": null,
+        });
+        self.authed_write_json(
+            "PATCH",
+            &path,
+            &[
+                ("autoSubmitted", "false"),
+                ("expand", "attemptReceipt.lateSubmission"),
+            ],
+            &body,
+        )
+        .await
     }
 
     // ==========================================================================

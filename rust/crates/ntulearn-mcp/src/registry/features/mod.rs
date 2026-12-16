@@ -14,6 +14,7 @@ mod grades;
 mod kaltura;
 mod messages;
 mod pcv;
+mod quiz;
 mod roster;
 
 /// Assemble the full registry. Called once (OnceLock in the parent module).
@@ -29,5 +30,6 @@ pub fn build() -> Vec<ToolDef> {
     out.extend(fbf::tools());
     out.extend(pcv::tools());
     out.extend(kaltura::tools());
+    out.extend(quiz::tools());
     out
 }
