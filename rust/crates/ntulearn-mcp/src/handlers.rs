@@ -5873,79 +5873,309 @@ fn attempt_provider_detail(att: &Value) -> Option<&Value> {
     tad.values().next()
 }
 
+/// Quiz text fields are nearly always trivial markup (`<p>…</p>`, `<br>`,
+/// `<span style=…>`), but `parsers::strip_html` runs a full HTML5 parse
+/// (`scraper`) per call. A distill strips 360 of them (question + choices +
+/// feedback) — measured at ~7.5 ms, i.e. essentially the whole distill cost.
+/// This scanner handles the simple shape in one linear pass and falls back
+/// to the real parser for anything it cannot prove equivalent.
+fn strip_quiz_text(raw: &str) -> String {
+    match simple_markup_text(raw) {
+        Some(text) => text,
+        None => parsers::strip_html(raw),
+    }
+}
+
+/// Tags whose text nodes are exactly the source runs between them, in
+/// source order: no implied text, no re-ordering (foster parenting), no
+/// RAWTEXT content the parser hides. Anything else — `<table>`, `<script>`,
+/// `<template>` — must go through the real parser.
+const QUIZ_SAFE_TAGS: &[&str] = &[
+    "p", "br", "hr", "div", "span", "em", "strong", "b", "i", "u", "s", "strike", "del", "ins",
+    "sub", "sup", "blockquote", "pre", "code", "kbd", "q", "cite", "abbr", "samp", "var", "tt",
+    "small", "big", "center", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "dl", "dt",
+    "dd", "address", "article", "aside", "footer", "header", "main", "section", "nav", "figure",
+    "figcaption", "mark", "nobr", "wbr", "ruby", "rt", "rp", "a", "time", "data", "output", "bdi",
+    "bdo", "dfn",
+];
+
+/// Parse the tag starting at byte `at` (`<` … `>`): return the tag-name
+/// span and the index just past `>`. `None` for anything the HTML parser
+/// would not treat as an ordinary start/end tag — comments, doctypes,
+/// processing instructions, unterminated tags, malformed attributes. The
+/// attribute scan honours quotes so a `>` inside a value cannot cut the tag
+/// short (and bails rather than guess when a value looks malformed).
+fn scan_quiz_tag(b: &[u8], at: usize) -> Option<(usize, usize, usize)> {
+    let mut p = at + 1;
+    if p < b.len() && b[p] == b'/' {
+        p += 1;
+    }
+    let name_start = p;
+    if p >= b.len() || !b[p].is_ascii_alphabetic() {
+        return None;
+    }
+    while p < b.len() && (b[p].is_ascii_alphanumeric() || b[p] == b'-') {
+        p += 1;
+    }
+    let name_end = p;
+    loop {
+        let mut q = p;
+        while q < b.len() && b[q].is_ascii_whitespace() {
+            q += 1;
+        }
+        if q >= b.len() {
+            return None;
+        }
+        if b[q] == b'>' {
+            return Some((name_start, name_end, q + 1));
+        }
+        if b[q] == b'/' {
+            // Only `… />` closes here; a stray `/` means we mis-parsed.
+            return (q + 1 < b.len() && b[q + 1] == b'>').then_some((name_start, name_end, q + 2));
+        }
+        // Attribute name, then an optional `="value"` / `=value`.
+        while q < b.len()
+            && !b[q].is_ascii_whitespace()
+            && b[q] != b'='
+            && b[q] != b'>'
+            && b[q] != b'/'
+        {
+            q += 1;
+        }
+        if q == p {
+            return None;
+        }
+        let mut r = q;
+        while r < b.len() && b[r].is_ascii_whitespace() {
+            r += 1;
+        }
+        if r < b.len() && b[r] == b'=' {
+            r += 1;
+            while r < b.len() && b[r].is_ascii_whitespace() {
+                r += 1;
+            }
+            if r >= b.len() {
+                return None;
+            }
+            if b[r] == b'"' || b[r] == b'\'' {
+                let quote = b[r];
+                let mut s = r + 1;
+                while s < b.len() && b[s] != quote {
+                    s += 1;
+                }
+                if s >= b.len() {
+                    return None;
+                }
+                r = s + 1;
+            } else {
+                let mut s = r;
+                while s < b.len() && !b[s].is_ascii_whitespace() && b[s] != b'>' {
+                    s += 1;
+                }
+                if s == r {
+                    return None;
+                }
+                r = s;
+            }
+        }
+        p = r;
+    }
+}
+
+/// Linear-scan equivalent of `parsers::strip_html` for simple markup.
+/// Returns `None` (→ fall back to the real parser) whenever the output
+/// could differ: character references (`&`), CR/NUL normalization, comments
+/// and doctypes (`<` not followed by a name), tags outside
+/// [`QUIZ_SAFE_TAGS`], or malformed tag syntax.
+/// `strip_quiz_text_matches_parser` pins the equivalence over a corpus of
+/// both shapes.
+fn simple_markup_text(raw: &str) -> Option<String> {
+    // `&` (entities, incl. the C1 windows-1252 remaps like &#150;), `\r`
+    // (tokenizer CR/LF normalization), NUL (parser substitutes U+FFFD) and
+    // U+FEFF (a *leading* BOM is stripped by the real parser before
+    // tokenizing; `str::trim` does not consider it whitespace) all have
+    // html5ever-specific handling the scanner does not replicate — decline.
+    if raw.contains('&')
+        || raw.contains('\r')
+        || raw.contains('\0')
+        || raw.contains('\u{FEFF}')
+    {
+        return None;
+    }
+    let b = raw.as_bytes();
+    let mut out = String::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let (name_start, name_end, after) = scan_quiz_tag(b, i)?;
+        if !QUIZ_SAFE_TAGS
+            .iter()
+            .any(|t| raw[name_start..name_end].eq_ignore_ascii_case(t))
+        {
+            return None;
+        }
+        push_text_node(&mut out, &raw[start..i]);
+        i = after;
+        start = after;
+    }
+    push_text_node(&mut out, &raw[start..]);
+    Some(out)
+}
+
+/// Mirror of the tail of `parsers::strip_html` (its `collapse_lines`) over
+/// one text node: trimmed, empty lines dropped, joined with "\n".
+fn push_text_node(out: &mut String, segment: &str) {
+    for line in segment.split('\n') {
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(text);
+    }
+}
+
 /// Distill an expand=toolAttemptDetail attempt into the compact question
-/// sheet an agent needs: one row per question with its answers, the current
-/// givenAnswer and (once graded) the automatedFeedback.
+/// sheet an agent needs: one row per question with its answer choices, the
+/// current givenAnswer and (once graded) the automatedFeedback.
+///
+/// Two shapes keep this cheap (both selfbench-ruled):
+///   * the payload is read by reference — cloning the ~60 KB expand body
+///     per call was half the distill cost;
+///   * answer choices are plain strings in index order: position *is* the
+///     index an agent passes back to `ntulearn_quiz_save_answers` (and the
+///     slot in the `givenAnswer` bool array), so per-choice `index`/`id`
+///     keys were ~6.5 K chars per attempt for data nothing reads.
 pub(crate) fn distill_attempt(att: &Value) -> Value {
-    let detail = attempt_provider_detail(att).cloned().unwrap_or(Value::Null);
+    let detail = attempt_provider_detail(att);
     let mut questions: Vec<Value> = Vec::new();
-    if let Some(qas) = detail.get("questionAttempts").and_then(|v| v.as_array()) {
+    if let Some(qas) = detail
+        .and_then(|d| d.get("questionAttempts"))
+        .and_then(|v| v.as_array())
+    {
+        questions.reserve(qas.len());
         for qa in qas {
-            let q = qa.get("question").cloned().unwrap_or(Value::Null);
+            let q = qa.get("question");
             let qtype = qa
                 .get("questionType")
                 .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
+                .unwrap_or("");
             let mut answers: Vec<Value> = Vec::new();
-            if let Some(list) = q.get("answers").and_then(|v| v.as_array()) {
-                for (i, ans) in list.iter().enumerate() {
+            if let Some(list) = q.and_then(|q| q.get("answers")).and_then(|v| v.as_array()) {
+                answers.reserve(list.len());
+                for ans in list {
                     let raw = ans
                         .get("answerText")
                         .and_then(|t| t.get("rawText"))
                         .and_then(|v| v.as_str())
                         .unwrap_or("");
-                    answers.push(json!({
-                        "index": i,
-                        "id": ans.get("id"),
-                        "text": parsers::strip_html(raw),
-                    }));
+                    answers.push(Value::String(strip_quiz_text(raw)));
                 }
             }
             let selection_limit = q
-                .get("answerSelectionLimit")
+                .and_then(|q| q.get("answerSelectionLimit"))
                 .and_then(|v| v.as_u64())
                 .unwrap_or(u64::MAX);
-            let mut row = json!({
-                "id": qa.get("id"),
-                "number": qa.get("visibleQuestionNumber"),
-                "questionId": qa.get("questionId"),
-                "type": qtype,
-                "points": q.get("points"),
-                "selectionLimit": if selection_limit == u64::MAX {
+            // Built with Map::insert rather than json!: json! re-serializes
+            // every borrowed value, which deep-copies the answer list and the
+            // question record a second time on top of the strip.
+            let mut row = serde_json::Map::with_capacity(10);
+            row.insert("id".to_string(), qa.get("id").cloned().unwrap_or(Value::Null));
+            row.insert(
+                "number".to_string(),
+                qa.get("visibleQuestionNumber")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            );
+            row.insert(
+                "questionId".to_string(),
+                qa.get("questionId").cloned().unwrap_or(Value::Null),
+            );
+            row.insert("type".to_string(), Value::String(qtype.to_string()));
+            row.insert(
+                "points".to_string(),
+                q.and_then(|q| q.get("points"))
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            );
+            row.insert(
+                "selectionLimit".to_string(),
+                if selection_limit == u64::MAX {
                     Value::Null
                 } else {
-                    json!(selection_limit)
+                    Value::from(selection_limit)
                 },
-                "text": parsers::strip_html(
-                    q.get("questionText")
+            );
+            row.insert(
+                "text".to_string(),
+                Value::String(strip_quiz_text(
+                    q.and_then(|q| q.get("questionText"))
                         .and_then(|t| t.get("rawText"))
                         .and_then(|v| v.as_str())
                         .unwrap_or(""),
-                ),
-                "answers": answers,
-                "givenAnswer": qa.get("givenAnswer"),
-            });
+                )),
+            );
+            row.insert("answers".to_string(), Value::Array(answers));
+            row.insert(
+                "givenAnswer".to_string(),
+                qa.get("givenAnswer").cloned().unwrap_or(Value::Null),
+            );
             if let Some(fb) = qa
                 .get("automatedFeedback")
                 .and_then(|t| t.get("rawText"))
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
             {
-                row["feedback"] = Value::String(parsers::strip_html(fb));
+                row.insert("feedback".to_string(), Value::String(strip_quiz_text(fb)));
             }
-            questions.push(row);
+            questions.push(Value::Object(row));
         }
     }
-    json!({
-        "attemptId": att.get("id"),
-        "status": att.get("status"),
-        "score": att.get("displayGrade").and_then(|g| g.get("score")),
-        "grade": att.get("displayGrade").and_then(|g| g.get("grade")),
-        "possiblePoints": detail.get("possiblePoints"),
-        "timeLimitSeconds": detail.get("timeLimitSeconds"),
-        "questions": questions,
-    })
+    let mut sheet = serde_json::Map::with_capacity(7);
+    sheet.insert(
+        "attemptId".to_string(),
+        att.get("id").cloned().unwrap_or(Value::Null),
+    );
+    sheet.insert(
+        "status".to_string(),
+        att.get("status").cloned().unwrap_or(Value::Null),
+    );
+    sheet.insert(
+        "score".to_string(),
+        att.get("displayGrade")
+            .and_then(|g| g.get("score"))
+            .cloned()
+            .unwrap_or(Value::Null),
+    );
+    sheet.insert(
+        "grade".to_string(),
+        att.get("displayGrade")
+            .and_then(|g| g.get("grade"))
+            .cloned()
+            .unwrap_or(Value::Null),
+    );
+    sheet.insert(
+        "possiblePoints".to_string(),
+        detail
+            .and_then(|d| d.get("possiblePoints"))
+            .cloned()
+            .unwrap_or(Value::Null),
+    );
+    sheet.insert(
+        "timeLimitSeconds".to_string(),
+        detail
+            .and_then(|d| d.get("timeLimitSeconds"))
+            .cloned()
+            .unwrap_or(Value::Null),
+    );
+    sheet.insert("questions".to_string(), Value::Array(questions));
+    Value::Object(sheet)
 }
 
 /// `ntulearn_quiz_questions` — one attempt's questions, answers and current
@@ -6027,9 +6257,28 @@ pub(crate) async fn h_quiz_start_attempt(state: &AppState, args: &Value) -> Resu
     }))
 }
 
+/// The question text a text-substring reference matches against.
+fn question_text(qa: &Value) -> &str {
+    qa.get("question")
+        .and_then(|q| q.get("questionText"))
+        .and_then(|t| t.get("rawText"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+}
+
 /// Resolve one answers[] entry to its question attempt: by exact id, or by a
 /// case-insensitive substring of the question text (must be unique).
-fn resolve_question_attempt<'a>(qas: &'a [Value], reference: &str) -> Result<&'a Value, String> {
+///
+/// `lowered` caches every question's lowercased text for the whole call:
+/// matching N text references used to lowercase every question text N times
+/// (40 references × 60 questions of `char::to_lowercase`), which measured
+/// ~2.7 ms of the save path. Filled lazily — a save that resolves purely by
+/// id never pays for it.
+fn resolve_question_attempt<'a>(
+    qas: &'a [Value],
+    lowered: &mut Option<Vec<String>>,
+    reference: &str,
+) -> Result<&'a Value, String> {
     if let Some(hit) = qas
         .iter()
         .find(|qa| qa.get("id").and_then(|v| v.as_str()) == Some(reference))
@@ -6037,17 +6286,13 @@ fn resolve_question_attempt<'a>(qas: &'a [Value], reference: &str) -> Result<&'a
         return Ok(hit);
     }
     let needle = reference.to_lowercase();
+    let lowered = lowered
+        .get_or_insert_with(|| qas.iter().map(|qa| question_text(qa).to_lowercase()).collect());
     let matches: Vec<&Value> = qas
         .iter()
-        .filter(|qa| {
-            let text = qa
-                .get("question")
-                .and_then(|q| q.get("questionText"))
-                .and_then(|t| t.get("rawText"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            text.to_lowercase().contains(&needle)
-        })
+        .zip(lowered.iter())
+        .filter(|(_, text)| text.contains(&needle))
+        .map(|(qa, _)| qa)
         .collect();
     match matches.as_slice() {
         [one] => Ok(one),
@@ -6065,18 +6310,23 @@ fn resolve_question_attempt<'a>(qas: &'a [Value], reference: &str) -> Result<&'a
 /// Build the SPA-shaped answer PATCH for one question attempt from an
 /// agent-supplied `answer` value: choice indexes → bool array, bool for
 /// either/true-false, non-empty string for essay.
+///
+/// The question record is cloned exactly once, straight into the payload —
+/// `json!({…"question": q})` would serialize a second deep copy of it.
 fn build_answer_patch(qa: &Value, answer: &Value) -> Result<Value, String> {
-    let q = qa.get("question").cloned().unwrap_or(Value::Null);
+    let q = qa.get("question");
     let qtype = qa
         .get("questionType")
         .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+        .unwrap_or("");
     let given = match answer {
         Value::Array(idx) => {
-            let answers = q.get("answers").and_then(|v| v.as_array()).ok_or_else(|| {
-                format!("question type {qtype:?} has no answer list — pass a bool or text")
-            })?;
+            let answers = q
+                .and_then(|q| q.get("answers"))
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| {
+                    format!("question type {qtype:?} has no answer list — pass a bool or text")
+                })?;
             let mut flags = vec![false; answers.len()];
             let mut picked = 0usize;
             for v in idx.iter() {
@@ -6095,7 +6345,8 @@ fn build_answer_patch(qa: &Value, answer: &Value) -> Result<Value, String> {
                 }
                 flags[i] = true;
             }
-            if let Some(limit) = q.get("answerSelectionLimit").and_then(|v| v.as_u64()) {
+            if let Some(limit) = q.and_then(|q| q.get("answerSelectionLimit")).and_then(|v| v.as_u64())
+            {
                 if picked > limit as usize {
                     return Err(format!(
                         "this question allows at most {limit} selected answer(s) \
@@ -6120,11 +6371,26 @@ fn build_answer_patch(qa: &Value, answer: &Value) -> Result<Value, String> {
             ))
         }
     };
-    Ok(json!({
-        "questionType": qtype,
-        "givenAnswer": given,
-        "question": q,
-    }))
+    // Key order matches the json! shape the Ultra SPA posts.
+    let mut patch = serde_json::Map::new();
+    patch.insert("questionType".to_string(), Value::String(qtype.to_string()));
+    patch.insert("givenAnswer".to_string(), given);
+    patch.insert(
+        "question".to_string(),
+        q.cloned().unwrap_or(Value::Null),
+    );
+    Ok(Value::Object(patch))
+}
+
+/// One resolved answer PATCH: owned, so the dry run renders it and the live
+/// run moves it straight into the fan-out instead of deep-cloning 40
+/// payloads (each embedding a full question record) just to keep the plan
+/// alive after the request loop.
+struct PendingAnswer {
+    qa_id: String,
+    url: String,
+    question: String,
+    payload: Value,
 }
 
 /// `ntulearn_quiz_save_answers` — save answers on a staged (IN_PROGRESS)
@@ -6166,13 +6432,15 @@ pub(crate) async fn h_quiz_save_answers(state: &AppState, args: &Value) -> Resul
              saved on a staged attempt (ntulearn_quiz_start_attempt)"
         ));
     }
+    // Borrow the question attempts instead of cloning the expand payload:
+    // the plan below copies out what it needs, and `att` outlives it.
     let qas = attempt_provider_detail(&att)
         .and_then(|d| d.get("questionAttempts"))
         .and_then(|v| v.as_array())
-        .cloned()
         .ok_or("this attempt exposes no questionAttempts (is it an assessment attempt?")?;
 
-    let mut actions: Vec<Value> = Vec::new();
+    let mut plan: Vec<PendingAnswer> = Vec::with_capacity(entries.len());
+    let mut lowered: Option<Vec<String>> = None;
     for entry in &entries {
         let reference = entry
             .get("question")
@@ -6181,27 +6449,42 @@ pub(crate) async fn h_quiz_save_answers(state: &AppState, args: &Value) -> Resul
         let answer = entry
             .get("answer")
             .ok_or("each answers[] entry needs an 'answer' ([0,2] | true | \"text\")")?;
-        let qa = resolve_question_attempt(&qas, reference)?;
-        let patch = build_answer_patch(qa, answer)?;
-        let qa_id = qa.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-        actions.push(json!({
-            "method": "PATCH",
-            "url": format!(
+        let qa = resolve_question_attempt(qas, &mut lowered, reference)?;
+        let payload = build_answer_patch(qa, answer)?;
+        let qa_id = qa
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        plan.push(PendingAnswer {
+            url: format!(
                 "/learn/api/v1/courses/{course_id}/gradebook/attempts/{attempt_id}/assessment/answers/{qa_id}"
             ),
-            "qaId": qa_id,
-            "question": parsers::strip_html(
+            question: strip_quiz_text(
                 qa.get("question")
                     .and_then(|q| q.get("questionText"))
                     .and_then(|t| t.get("rawText"))
                     .and_then(|v| v.as_str())
-                    .unwrap_or("")
+                    .unwrap_or(""),
             ),
-            "payload": patch,
-        }));
+            qa_id,
+            payload,
+        });
     }
 
     if dry_run {
+        let actions: Vec<Value> = plan
+            .iter()
+            .map(|p| {
+                json!({
+                    "method": "PATCH",
+                    "url": p.url,
+                    "qaId": p.qa_id,
+                    "question": p.question,
+                    "payload": p.payload,
+                })
+            })
+            .collect();
         return Ok(json!({
             "dryRun": true,
             "attemptId": attempt_id,
@@ -6215,22 +6498,22 @@ pub(crate) async fn h_quiz_save_answers(state: &AppState, args: &Value) -> Resul
     // way), so N answers cost ceil(N/limit) waves instead of N serial RTTs.
     // The client's own http_limit semaphore still bounds total in-flight
     // requests. Results keep input order; per-answer failures don't abort.
-    let results = bounded_map(actions.clone(), fanout_limit(), |action| {
+    let total = plan.len();
+    let results = bounded_map(plan, fanout_limit(), |pending| {
         let c = &state.client;
         let course_id = course_id.clone();
         let attempt_id = attempt_id.clone();
         async move {
-            let qa_id = action["qaId"].as_str().unwrap_or_default();
             let res = c
-                .quiz_save_answer(&course_id, &attempt_id, qa_id, &action["payload"])
+                .quiz_save_answer(&course_id, &attempt_id, &pending.qa_id, &pending.payload)
                 .await;
             let (ok, response) = match res {
                 Ok(v) => (true, v),
                 Err(e) => (false, Value::String(err_str(e))),
             };
             json!({
-                "url": action["url"],
-                "question": action["question"],
+                "url": pending.url,
+                "question": pending.question,
                 "ok": ok,
                 "response": response,
             })
@@ -6245,7 +6528,7 @@ pub(crate) async fn h_quiz_save_answers(state: &AppState, args: &Value) -> Resul
         "dryRun": false,
         "attemptId": attempt_id,
         "saved": saved,
-        "of": actions.len(),
+        "of": total,
         "actions": results,
         "nextStep": format!(
             "submit: ntulearn_quiz_submit_attempt(attempt_id='{attempt_id}', dry_run=false)"
@@ -6377,6 +6660,323 @@ fn render_for_tool(short: &str, args: &Value, payload: &Value) -> Vec<ToolConten
     let json_text = serde_json::to_string_pretty(payload).unwrap_or_else(|_| "{}".to_string());
     out.push(ToolContent::text(json_text));
     out
+}
+
+#[cfg(test)]
+mod quiz_text_tests {
+    use super::*;
+
+    /// Corpus covering both sides of `strip_quiz_text`: markup the scanner
+    /// accepts (fast path) and markup it must hand to `parsers::strip_html`.
+    const CORPUS: &[&str] = &[
+        // Plain text / whitespace
+        "",
+        "   ",
+        "abc",
+        "  x  ",
+        "line1\nline2",
+        "a\n  b\n",
+        "don't panic",
+        "café au lait",
+        // Simple markup (scanner fast path)
+        "<p>Q1</p>",
+        "<p>A</p><p>B</p>",
+        "<p>A<p>B",
+        "<br>",
+        "<br/>",
+        "a<br>b",
+        "a<br >b",
+        "<p>  spaced  </p>",
+        "<p>with\nnewline</p>",
+        "<p>A</p>  <p>B</p>",
+        "<p>A</p>\n<p>B</p>",
+        "<h1>Title</h1>body text",
+        "<li>one</li><li>two</li>",
+        "before<span>mid</span>after",
+        "<div><span>deep</span></div>",
+        "<blockquote>quote</blockquote>",
+        "<b>bold</b> and <i>it</i>",
+        "<p>A</p>text<p>B</p>",
+        "<P>UPPER</P>",
+        "<p>ünïcödé ✈ emoji 😀</p>",
+        "<ol><li>1</li><li>2</li></ol>",
+        "<p></p>",
+        "<hr/>",
+        // Attributes (scanner must parse quoted values, incl. '>' inside)
+        "<p class=\"x\">text</p>",
+        "<p class='q'>single</p>",
+        "<p class=q>unquoted</p>",
+        "<span style=\"color: red\">red</span>",
+        "<p title=\"a > b\">gt</p>",
+        "<a href=\"https://e.example/x\">link</a>",
+        "<p title=\"it's\">apostrophe</p>",
+        "<p class=\"x\"><b>inner</b></p>",
+        // Must fall back to the real parser — and still match it
+        "50% &amp; more",
+        "text &lt;escaped&gt; here",
+        "&nbsp;entity",
+        "x < y",
+        "100% < 50%",
+        "abc<",
+        "a<!-- c -->b",
+        "<p>A</p><!--comment--><p>B</p>",
+        "<!DOCTYPE html><p>x</p>",
+        "<?php echo 1; ?><p>x</p>",
+        "<table><tr><td>t</td></tr></table>",
+        "<script>var a = '<p>';</script>",
+        "<style>p { color: red }</style>",
+        "<textarea><p>x</p></textarea>",
+        "<template><p>t</p></template>",
+        "<p>unclosed",
+        "<img alt=\"a > b\" src=\"x.png\">",
+        "<font color=\"red\">f</font>",
+        "<a href=\"https://e.example/a?b=1&c=2\">amp</a>",
+        "<a href=x\"y>ONE</a> <a title=\"z>TWO</a>",
+        "<p>a</p >",
+        "<p/ >",
+        "<p>a<b>c</b>d</p>",
+        "<p class=\"unclosed>x</p>",
+        // Bake-off adversarial probe: every case below is a documented
+        // divergence trap for hand-rolled scanners. They must fall back to
+        // the real parser and still match it byte-for-byte.
+        "\u{FEFF}<p>bom lead</p>", // leading BOM is stripped by html5ever
+        "\u{FEFF}",
+        "<p>&#150;</p>", // C1 numeric refs remap to windows-1252 (U+2013)
+        "<p>&#x96;</p>",
+        "<p>&#128;</p>",
+        "<p>a\rb</p>", // CR/CRLF normalization
+        "a\rb",
+        "<p>a\0b</p>", // NUL in text becomes U+FFFD
+        "<table><tr>x</tr>tail</table>", // foster parenting reorders text
+        "<table>head<tr>x</tr></table>",
+        "<p>tom &amp jerry</p>", // legacy no-semicolon entity
+        "a & b",
+    ];
+
+    /// The scanner is only allowed to answer when it reproduces
+    /// `parsers::strip_html` byte-for-byte; everything else falls back.
+    #[test]
+    fn strip_quiz_text_matches_parser() {
+        let mut fast_path = 0usize;
+        for case in CORPUS {
+            let expected = parsers::strip_html(case);
+            let got = strip_quiz_text(case);
+            assert_eq!(got, expected, "mismatch for input {case:?}");
+            if simple_markup_text(case).is_some() {
+                fast_path += 1;
+            }
+        }
+        // Sanity: the corpus really exercises the scanner, not just the
+        // fallback, and the fallback is exercised too.
+        assert!(fast_path > 20, "only {fast_path} fast-path hits");
+        assert!(fast_path < CORPUS.len(), "corpus never fell back");
+    }
+
+    /// Resolution semantics: exact id wins, unique case-insensitive text
+    /// substring matches, missing and ambiguous references error (the
+    /// `lowered` cache must not change any of it).
+    #[test]
+    fn resolve_question_attempt_by_id_text_and_errors() {
+        let qas: Vec<Value> = json!([
+            {"id": "_qa1_1", "question": {"questionText": {"rawText": "<p>Question 1: which statement is correct?</p>"}}},
+            {"id": "_qa2_1", "question": {"questionText": {"rawText": "<p>Question 2: explain your answer.</p>"}}},
+            {"id": "_qa3_1", "question": {"questionText": {"rawText": "<p>QUESTION 1: repeated stem.</p>"}}}
+        ])
+        .as_array()
+        .cloned()
+        .unwrap();
+        let mut lowered = None;
+
+        // Exact id hits even when the text would be ambiguous.
+        let hit = resolve_question_attempt(&qas, &mut lowered, "_qa2_1").expect("by id");
+        assert_eq!(hit["id"], json!("_qa2_1"));
+
+        // Unique case-insensitive substring (reference may differ in case).
+        let hit = resolve_question_attempt(&qas, &mut lowered, "explain your answer").expect("unique");
+        assert_eq!(hit["id"], json!("_qa2_1"));
+
+        // Ambiguous text → error, not a guess.
+        let err = resolve_question_attempt(&qas, &mut lowered, "question 1:").unwrap_err();
+        assert!(err.contains("ambiguous"), "{err}");
+
+        // No match → error.
+        let err = resolve_question_attempt(&qas, &mut lowered, "nothing like this").unwrap_err();
+        assert!(err.contains("no question"), "{err}");
+
+        // The cache is optional and lazy; reusing it changes nothing.
+        let mut again = None;
+        let hit = resolve_question_attempt(&qas, &mut again, "EXPLAIN YOUR ANSWER").expect("cache");
+        assert_eq!(hit["id"], json!("_qa2_1"));
+        assert!(again.is_some());
+    }
+}
+
+#[cfg(test)]
+mod quiz_distill_tests {
+    use super::*;
+
+    /// Shape-matched attempt fixture (assessment detail, one answered
+    /// multiple-choice question, one unanswered essay with feedback).
+    fn attempt_fixture() -> Value {
+        json!({
+            "id": "_34000001_1",
+            "status": "IN_PROGRESS",
+            "displayGrade": {"score": Value::Null, "grade": Value::Null},
+            "toolAttemptDetail": {
+                "resource/x-bb-assessment": {
+                    "possiblePoints": 6,
+                    "timeLimitSeconds": 3600,
+                    "questionAttempts": [
+                        {
+                            "id": "_qa1_1",
+                            "questionId": "_q1_1",
+                            "visibleQuestionNumber": 1,
+                            "questionType": "Multiple Choice",
+                            "givenAnswer": [false, true, false],
+                            "automatedFeedback": {"rawText": "<p>Feedback: revisit notes.</p>"},
+                            "question": {
+                                "id": "_q1_1",
+                                "points": 2,
+                                "questionText": {"rawText": "<p>Which statement is correct?</p>"},
+                                "answerSelectionLimit": 1,
+                                "answers": [
+                                    {"id": "_qa1a0_1", "answerText": {"rawText": "<p>Alpha choice</p>"}},
+                                    {"id": "_qa1a1_1", "answerText": {"rawText": "<p>Beta choice</p>"}},
+                                    {"id": "_qa1a2_1", "answerText": {"rawText": "<p>Gamma choice</p>"}}
+                                ]
+                            }
+                        },
+                        {
+                            "id": "_qa2_1",
+                            "questionId": "_q2_1",
+                            "visibleQuestionNumber": 2,
+                            "questionType": "Essay",
+                            "givenAnswer": Value::Null,
+                            "question": {
+                                "id": "_q2_1",
+                                "points": 4,
+                                "questionText": {"rawText": "<p>Explain your answer.</p>"},
+                                "answers": []
+                            }
+                        }
+                    ]
+                }
+            }
+        })
+    }
+
+    /// The sheet keeps every documented field, in the documented key order,
+    /// with answer choices positional (index = array slot).
+    #[test]
+    fn distill_keeps_fields_and_positional_choices() {
+        let sheet = distill_attempt(&attempt_fixture());
+        assert_eq!(sheet["attemptId"], json!("_34000001_1"));
+        assert_eq!(sheet["status"], json!("IN_PROGRESS"));
+        assert_eq!(sheet["score"], Value::Null);
+        assert_eq!(sheet["grade"], Value::Null);
+        assert_eq!(sheet["possiblePoints"], json!(6));
+        assert_eq!(sheet["timeLimitSeconds"], json!(3600));
+        let keys: Vec<&str> = sheet.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "attemptId", "status", "score", "grade", "possiblePoints", "timeLimitSeconds",
+                "questions"
+            ]
+        );
+
+        let rows = sheet["questions"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let row = &rows[0];
+        for field in [
+            "id", "number", "questionId", "type", "points", "selectionLimit", "text", "answers",
+            "givenAnswer", "feedback",
+        ] {
+            assert!(row.get(field).is_some(), "row 1 missing field {field}");
+        }
+        let row_keys: Vec<&str> = row.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        assert_eq!(
+            row_keys,
+            [
+                "id", "number", "questionId", "type", "points", "selectionLimit", "text", "answers",
+                "givenAnswer", "feedback"
+            ]
+        );
+        assert_eq!(row["id"], json!("_qa1_1"));
+        assert_eq!(row["number"], json!(1));
+        assert_eq!(row["questionId"], json!("_q1_1"));
+        assert_eq!(row["type"], json!("Multiple Choice"));
+        assert_eq!(row["points"], json!(2));
+        assert_eq!(row["selectionLimit"], json!(1));
+        assert_eq!(row["text"], json!("Which statement is correct?"));
+        assert_eq!(
+            row["answers"],
+            json!(["Alpha choice", "Beta choice", "Gamma choice"])
+        );
+        assert_eq!(row["givenAnswer"], json!([false, true, false]));
+        assert_eq!(row["feedback"], json!("Feedback: revisit notes."));
+
+        // Unanswered essay: no feedback key, absent selectionLimit → null,
+        // givenAnswer still present.
+        let essay = &rows[1];
+        assert_eq!(essay["type"], json!("Essay"));
+        assert_eq!(essay["selectionLimit"], Value::Null);
+        assert_eq!(essay["givenAnswer"], Value::Null);
+        assert!(essay.get("feedback").is_none());
+        assert_eq!(essay["answers"], json!([]));
+    }
+
+    /// Survey attempts use the other provider key; missing/odd fields must
+    /// degrade exactly as before (nulls, empty strings).
+    #[test]
+    fn distill_handles_survey_detail_and_missing_fields() {
+        let att = json!({
+            "id": "_1_1",
+            "status": "IN_PROGRESS",
+            "toolAttemptDetail": {
+                "resource/x-bb-assessment-survey": {
+                    "questionAttempts": [
+                        {"id": "_qa1_1", "question": {"questionText": {"rawText": "<p>How was it?</p>"}}}
+                    ]
+                }
+            }
+        });
+        let sheet = distill_attempt(&att);
+        let row = &sheet["questions"][0];
+        assert_eq!(row["text"], json!("How was it?"));
+        assert_eq!(row["type"], json!(""));
+        assert_eq!(row["answers"], json!([]));
+        assert_eq!(row["points"], Value::Null);
+        assert!(sheet.get("possiblePoints").is_some());
+        // No toolAttemptDetail at all → empty sheet, not a panic.
+        let empty = distill_attempt(&json!({"id": "_2_1"}));
+        assert_eq!(empty["questions"], json!([]));
+    }
+
+    #[test]
+    fn build_answer_patch_shape_and_errors() {
+        let qa = &attempt_fixture()["toolAttemptDetail"]["resource/x-bb-assessment"]
+            ["questionAttempts"][0];
+        let patch = build_answer_patch(qa, &json!([0])).expect("patch");
+        assert_eq!(
+            patch.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["questionType", "givenAnswer", "question"]
+        );
+        assert_eq!(patch["questionType"], json!("Multiple Choice"));
+        assert_eq!(patch["givenAnswer"], json!([true, false, false]));
+        // The SPA payload carries the full question record unchanged.
+        assert_eq!(patch["question"]["points"], json!(2));
+        assert_eq!(patch["question"]["answers"].as_array().unwrap().len(), 3);
+
+        assert!(build_answer_patch(qa, &json!([9])).is_err());
+        // answerSelectionLimit=1 on this fixture: two picks must still error.
+        let limit_err = build_answer_patch(qa, &json!([0, 2])).unwrap_err();
+        assert!(limit_err.contains("answerSelectionLimit"), "{limit_err}");
+        assert!(build_answer_patch(qa, &json!(["a"])).is_err());
+        assert!(build_answer_patch(qa, &json!("  ")).is_err());
+        assert!(build_answer_patch(qa, &json!(true)).is_ok());
+        assert!(build_answer_patch(qa, &json!("essay text")).is_ok());
+    }
 }
 
 #[cfg(test)]

@@ -1668,10 +1668,12 @@ impl NTULearnClient {
                 return Err(ClientError::Auth);
             }
             if !is_success_status(status) {
-                let b = resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
+                let b = resp.bytes().await.unwrap_or_default();
                 return Err(ClientError::api(status, &String::from_utf8_lossy(&b), path));
             }
-            let bytes = resp.bytes().await.map(|b| b.to_vec())?;
+            // `bytes::Bytes` derefs to [u8] — parse in place instead of
+            // copying the body into a fresh Vec first.
+            let bytes = resp.bytes().await?;
             if bytes.iter().all(|b| b.is_ascii_whitespace()) {
                 return Ok(Value::Null);
             }

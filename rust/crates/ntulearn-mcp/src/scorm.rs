@@ -42,11 +42,19 @@ pub struct AiccTarget {
 }
 
 /// Extract an attribute value from a tag string (`attr="value"`), tolerating
-/// either quote style and any attribute order.
+/// either quote style and any attribute order. Searches for `attr` followed
+/// by `=` directly (no formatted needle allocation per call — this runs once
+/// per hidden input in the launch form).
 fn tag_attr(tag: &str, attr: &str) -> Option<String> {
-    let needle = format!("{attr}=");
-    let idx = tag.find(&needle)?;
-    let rest = &tag[idx + needle.len()..];
+    let mut from = 0usize;
+    let idx = loop {
+        let i = tag[from..].find(attr)? + from;
+        if tag[i + attr.len()..].starts_with('=') {
+            break i;
+        }
+        from = i + 1;
+    };
+    let rest = &tag[idx + attr.len() + 1..];
     let quote = rest.chars().next()?;
     if quote != '"' && quote != '\'' {
         return None;
@@ -67,7 +75,7 @@ pub(crate) fn parse_launch_form(html: &str) -> Result<(String, Vec<(String, Stri
     let form = &html[form_start..form_end];
     let action = tag_attr(&form[..form.find('>').unwrap_or(form.len())], "action")
         .ok_or("SCORM launchForm has no action attribute")?;
-    let mut fields = Vec::new();
+    let mut fields = Vec::with_capacity(4);
     let mut rest = form;
     while let Some(idx) = rest.find("<input") {
         rest = &rest[idx..];
@@ -88,32 +96,36 @@ pub(crate) fn parse_launch_form(html: &str) -> Result<(String, Vec<(String, Stri
 /// The last single-quoted GUID in the PlayerConfiguration JS — the AICC
 /// session id for this registration.
 pub(crate) fn last_quoted_guid(text: &str) -> Option<String> {
-    let mut found: Option<String> = None;
+    // Track the byte range of the last match and allocate only that one
+    // GUID at the end, instead of a String per candidate. Byte-wise checks
+    // are equivalent here: hex digits and '-' are ASCII, and ASCII bytes
+    // never occur inside a multi-byte UTF-8 sequence.
+    let mut found: Option<(usize, usize)> = None;
     let bytes = text.as_bytes();
     let mut i = 0;
-    while i < bytes.len() {
+    while i + 37 < bytes.len() {
         if bytes[i] == b'\'' {
             // candidate: 36 chars of hex/dash then a closing quote
-            if let Some(seg) = text.get(i + 1..i + 37) {
-                let valid = seg.len() == 36
-                    && seg
-                        .chars()
-                        .enumerate()
-                        .all(|(p, ch)| matches!(p, 8 | 13 | 18 | 23) == (ch == '-'))
-                    && seg
-                        .chars()
-                        .filter(|c| *c != '-')
-                        .all(|c| c.is_ascii_hexdigit());
-                if valid && text[i + 37..].starts_with('\'') {
-                    found = Some(seg.to_string());
-                    i += 38;
-                    continue;
-                }
+            let seg = &bytes[i + 1..i + 37];
+            let valid = seg
+                .iter()
+                .enumerate()
+                .all(|(p, &b)| {
+                    if matches!(p, 8 | 13 | 18 | 23) {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_hexdigit()
+                    }
+                });
+            if valid && bytes[i + 37] == b'\'' {
+                found = Some((i + 1, i + 37));
+                i += 38;
+                continue;
             }
         }
         i += 1;
     }
-    found
+    found.map(|(s, e)| text[s..e].to_string())
 }
 
 /// Process-lifetime HTTP client (same rationale as fbf::shared_api_client):
@@ -359,4 +371,41 @@ pub async fn complete(
             "PutParam returned an error — see putParamResponse"
         },
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tag_attr_any_order_and_either_quote() {
+        assert_eq!(
+            tag_attr(r#"<input value="v" name="real">"# , "name").as_deref(),
+            Some("real")
+        );
+        // An attribute name that merely contains the needle followed by a
+        // non-'=' character is skipped, as with the original search.
+        assert_eq!(
+            tag_attr(r#"<input namesake="x" name="real">"# , "name").as_deref(),
+            Some("real")
+        );
+        assert_eq!(tag_attr("<input value='v'>", "value").as_deref(), Some("v"));
+        assert_eq!(tag_attr(r#"<input value="v">"# , "missing"), None);
+    }
+
+    #[test]
+    fn last_quoted_guid_takes_final_valid_guid() {
+        let js = "a='12345678-1234-1234-1234-123456789012',\
+                  b='not-a-guid', c='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'";
+        assert_eq!(
+            last_quoted_guid(js).as_deref(),
+            Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        );
+        assert_eq!(last_quoted_guid("no guids here"), None);
+        // Dash positions are enforced, not just hex-looking text.
+        assert_eq!(
+            last_quoted_guid("'12345678123412341234123456789012'"),
+            None
+        );
+    }
 }
